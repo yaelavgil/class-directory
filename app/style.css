@@ -389,3 +389,7 @@ dialog.admin-dlg{padding:0;width:min(680px,calc(100vw - 24px))}
 .bgsel .selhead{display:flex;align-items:center;gap:10px;font-weight:700}
 .bgsel .selhead img{width:40px;height:40px;object-fit:contain;background:#fff;border-radius:8px}
 .bgsel .acts{display:flex;gap:14px;flex-wrap:wrap;align-items:center}
+
+.greet{display:grid;gap:2px;text-align:center;justify-items:center}
+.greet b{font-family:var(--hand);font-size:34px;line-height:1.05}
+.greet span{color:var(--muted);font-size:15px;background:rgba(255,255,255,.6);border-radius:999px;padding:2px 14px}

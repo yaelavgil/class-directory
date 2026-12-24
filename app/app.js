@@ -230,7 +230,7 @@ const titleBlock = () => st.dir ? `
     <p class="year">${esc(st.dir.year || '')}</p>
     <h1>${esc(classLabel(st.dir.title))}</h1>
     ${st.dir.school ? `<p class="school">${esc(st.dir.school)}</p>` : ''}
-  </header>` : `<header class="hero"><p class="year">Class Directory</p><h1>דפי קשר</h1></header>`;
+  </header>` : `<header class="hero"><p class="year">דף הקשר שלנו</p><h1>הדפים שלי</h1></header>`;
 
 function gateView() {
   const up = st.authMode === 'up';
@@ -472,6 +472,19 @@ const bgDrop = e => {
 document.addEventListener('pointerup', bgDrop);
 document.addEventListener('pointercancel', bgDrop);
 
+// A personal hello above the cards: time of day + the viewer's first name, and whose class this is for them.
+// The class name, year and school are the admin's settings; the child's name comes from the viewer's own link.
+const hello = h => h < 5 ? 'לילה טוב' : h < 11 ? 'בוקר טוב' : h < 16 ? 'צהריים טובים' : h < 18 ? 'אחר צהריים טובים' : h < 22 ? 'ערב טוב' : 'לילה טוב';
+function greetBlock() {
+  const first = String(st.user?.name || st.member?.name || '').trim().split(/\s+/)[0] || '';
+  const mine = (st.member?.kids || []).map(id => st.kids.find(k => k.id === id)).filter(k => k && !k.deleted).map(k => k.first).filter(Boolean);
+  const names = mine.length > 1 ? `${mine.slice(0, -1).join(', ')} ו${mine[mine.length - 1]}` : mine[0] || '';
+  const whose = !names ? '' : st.member?.role === 'viewer' ? 'הכיתה שלך' : `הכיתה של ${names}`;
+  const cls = String(st.dir?.title || '').trim();
+  const sub = [whose, cls].filter(Boolean).join(' · ');
+  return `<div class="greet"><b>${esc(hello(new Date().getHours()))}${first ? `, ${esc(first)}` : ''}</b>${sub ? `<span>${esc(sub)}</span>` : ''}</div>`;
+}
+
 function dirView() {
   const q = st.q.trim();
   const all = liveKids();
@@ -480,7 +493,7 @@ function dirView() {
   const kids = q ? base.filter(k => [fullName(k), k.address, ...(k.parents || []).map(p => p.name)].join(' ').includes(q)) : base;
   const pend = st.requests.length;
   const canAdd = isAdmin() || st.dir.settings?.joinMode === 'open';
-  return `${titleBlock()}${userBar()}
+  return `${titleBlock()}${userBar()}${greetBlock()}
   <div class="toolbar">
     <input type="search" class="search" placeholder="חיפוש ילד/ה, הורה או רחוב" value="${esc(st.q)}" data-act="search">
     ${isAdmin() ? `<button class="chip-btn ${pend ? 'alert' : ''}" data-act="admin" data-tab="requests">בקשות${pend ? ` <b>${pend}</b>` : ''}</button>

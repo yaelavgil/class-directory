@@ -1,4 +1,7 @@
-# Class Directory · דפי קשר
+# דף הקשר שלנו (Class Directory)
+
+השם ״דף הקשר שלנו״ הוא זמני (יעל, 24.12.2026), ויוחלף בעתיד. הכתובת והריפו `class-directory` נשארים.
+הפלטפורמה מיועדת לכל כיתה, ולכן שום שם בה לא קשור לכיתה מסוימת.
 
 Contact pages for school classes: kids, parents, phones (call / WhatsApp), addresses (Google Maps), birthdays.
 Live: https://yaelavgil.github.io/class-directory/
@@ -14,6 +17,7 @@ Live: https://yaelavgil.github.io/class-directory/
 - Admins can unlink, remove and **block** an email (`dirs/{d}/blocked/{email}`, checked by the rules) and see who joined recently. The Auth account itself cannot be deleted without a server (Blaze); removal + block cuts all access.
 - Before linking, a parent finds their child by typing in ONE field: matching names appear as they type (type-ahead over `lookup/_names`: names + card ids only, no parents or contact details, readable by any signed-in, unblocked person). Picking a name loads that child's hashed entry (`lookup/{key}`) for the confirm screen (child's name + parent names only). An unreachable index is reported as such, never as "not found". Built by `app/names.js`, kept in step by an admin's open page.
 - Background doodles (`app/doodles.js`): sets, per-doodle position (drag and drop), layer (behind the cards by default, or above), opacity (default 80%, global and per doodle). Edited in a draft with a live preview; saved to `dir.bg` only on confirm. More sets: one entry in `DOODLE_SETS`.
+- A signed-in, linked user sees a personal hello above the cards: time of day + first name, "הכיתה של {child}" (from their own link) and the class name the admin set.
 - An admin cannot change their own role or remove their own membership (rules + UI), so no one can demote themself by mistake.
 - One folder per directory (`d3-2026/`) so each class has its own link, tab title, favicon and WhatsApp preview.
   Add the directory to `dirs.json`, run `python3 build.py <id>`, commit, push.
