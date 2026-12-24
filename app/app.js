@@ -285,7 +285,7 @@ async function homeView() {
       <form class="grid2" data-form="newdir">
         <label>שם הכיתה<input name="title" required placeholder="כיתה ד3"></label>
         <label>שנת לימודים<input name="year" required value="${new Date().getFullYear()}-${new Date().getFullYear() + 1}"></label>
-        <label>בית ספר<input name="school" placeholder="לא חובה"></label>
+        <label>בית ספר<input name="school"></label>
         <label>יישוב (לקישורי מפה)<input name="city" placeholder="בת חפר"></label>
         <label class="span2">כתובת הדף<span class="slug" dir="ltr">${esc(new URL(CD.base, location.href).href)}<input name="slug" required pattern="[a-z0-9-]+" placeholder="d3-2026"></span></label>
         <button class="btn span2">פתיחת הדף</button>
@@ -352,8 +352,8 @@ function claimView() {
         <p class="lines">${why}</p>
         <p class="chosen">${c.role === 'parent' ? 'הורה של' : 'ילד/ה'}: <b>${esc(who)}</b></p>
         <form data-form="claimrequest" class="join">
-          <label>טלפון נייד (לא חובה)<input name="phone" type="tel" dir="ltr" placeholder="05X-XXXXXXX"><small class="hint">כדי שהמנהלת תשלח לכם את הקישור בוואטסאפ.</small></label>
-          <label>משהו שיעזור לזהות אתכם (לא חובה)<input name="note" placeholder="למשל: אבא של ${esc(c.first || 'הילד')}" data-maxlen="80"></label>
+          <label>טלפון נייד<input name="phone" type="tel" dir="ltr" placeholder="05X-XXXXXXX"><small class="hint">כדי שהמנהלת תשלח לכם את הקישור בוואטסאפ.</small></label>
+          <label>משהו שיעזור לזהות אתכם<input name="note" placeholder="למשל: אבא של ${esc(c.first || 'הילד')}" data-maxlen="80"></label>
           <button class="btn">שליחת הבקשה</button>
           <button type="button" class="btn ghost" data-act="claimback">חזרה</button>
         </form>
@@ -651,7 +651,7 @@ function kidDialog(k, opts = {}) {
         ${f.address ? `<label class="span2">כתובת<input name="address" value="${esc(k.address)}" placeholder="רחוב ומספר, יישוב" data-maxlen="60"></label>` : ''}
       </div>
       ${f.memories && !asReq ? `<fieldset class="memories">
-        <legend>תמונות משנים קודמות — לא חובה</legend>
+        <legend>תמונות משנים קודמות</legend>
         <p class="hint">נשמור אותן לספר המחזור בכיתה ו׳.</p>
         <div class="slots">${PHOTO_SLOTS.map(s => slotBox(s, k)).join('')}</div>
       </fieldset>` : ''}
@@ -660,7 +660,7 @@ function kidDialog(k, opts = {}) {
       <button type="button" class="link" data-act="addprow">+ הוספת הורה</button>
       ${isAdmin() ? `<label class="span2">מיילים של הורים שיכולים לערוך את הכרטיס (מופרדים בפסיק)
         <textarea name="parentEmails" rows="2" dir="ltr">${esc((k.parentEmails || []).join(', '))}</textarea></label>` : ''}
-      ${asReq ? `<label>הנייד שלכם (לא חובה)<input name="reqphone" type="tel" dir="ltr" placeholder="05X-XXXXXXX"><small class="hint">כדי שהמנהלת תשלח לכם את הקישור בוואטסאפ.</small></label>` : ''}
+      ${asReq ? `<label>הנייד שלכם<input name="reqphone" type="tel" dir="ltr" placeholder="05X-XXXXXXX"><small class="hint">כדי שהמנהלת תשלח לכם את הקישור בוואטסאפ.</small></label>` : ''}
       <div class="dlg-actions">
         <button class="btn">${asReq ? 'שליחה לאישור' : 'שמירה'}</button>
         ${isNew ? '' : `<button type="button" class="btn ghost danger" data-act="softdel" data-id="${k.id}">מחיקת הכרטיס</button>`}
@@ -1201,3 +1201,29 @@ window.__importKids = async (kids) => {
 };
 
 render();
+
+// Required fields get a red star (and a one-line legend on forms that also have optional fields); optional fields carry no label at all.
+function markRequired(root = document.body) {
+  root.querySelectorAll('label:not([data-star])').forEach(l => {
+    const c = l.querySelector(':scope > input:not([type=checkbox]):not([type=radio]), :scope > select, :scope > textarea');
+    if (!c) return;
+    l.dataset.star = '1';
+    if (!c.required) return;
+    // The label is a grid: keep the text and the star in one cell, so the star sits right after the words.
+    const i = document.createElement('i'); i.className = 'star'; i.textContent = '*'; i.setAttribute('aria-hidden', 'true');
+    const t = document.createElement('span'); t.className = 'lt';
+    while (l.firstChild && l.firstChild !== c) t.append(l.firstChild);
+    t.append(i); l.insertBefore(t, c);
+  });
+  root.querySelectorAll('form:not([data-legend])').forEach(f => {
+    const fields = [...f.querySelectorAll('input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=range]), select, textarea')];
+    if (!fields.length) return;
+    f.dataset.legend = '1';
+    if (!fields.some(x => x.required) || fields.every(x => x.required)) return;
+    const n = document.createElement('p'); n.className = 'reqnote'; n.innerHTML = '<i class="star">*</i> שדה חובה';
+    f.prepend(n);
+  });
+}
+let starTimer = 0;
+new MutationObserver(() => { clearTimeout(starTimer); starTimer = setTimeout(() => markRequired(), 30); }).observe(document.body, { childList: true, subtree: true });
+markRequired();
