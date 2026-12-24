@@ -143,14 +143,24 @@ export const api = {
   async nameIndex(id) { if (S.blocked[id]?.[me()]) throw authErr('permission-denied'); return clone(S.lookup[id]?.get(NAMES_KEY) || null); },
   async syncLookup(id, map) { S.lookup[id] = map; return 0; },
   // Same rule as firestore.rules: only a card with no parent yet can be claimed; anything else is permission-denied.
-  async claimKid(id, kidId, u, hasMember) {
+  async claimKid(id, kidId, u, hasMember, role = 'parent') {
     const k = S.kids[id][kidId], cm = S.dirs[id].settings?.claimMode || 'self';
     if (S.blocked[id]?.[u.email]) throw authErr('permission-denied');
     if (!k || k.deleted || k.noSelfClaim || (k.parentEmails || []).length >= 4 || (k.parentEmails || []).includes(u.email) || cm !== 'self') throw authErr('permission-denied');
     const m = S.members[id][u.email];
-    if (m && (m.role !== 'parent' || (m.kids || []).length)) throw authErr('permission-denied');   // self-link is for one child, by a parent
-    Object.assign(k, { parentEmails: [...(k.parentEmails || []), u.email], verified: true, verifiedAt: new Date().toISOString(), verifiedBy: u.email });
+    if (m && (!['parent', 'viewer'].includes(m.role) || (m.kids || []).length)) throw authErr('permission-denied');   // self-link is for one child
+    Object.assign(k, { parentEmails: [...(k.parentEmails || []), u.email], ...(role === 'parent' ? { verified: true, verifiedAt: new Date().toISOString(), verifiedBy: u.email } : {}) });
     if (m) m.kids = [...(m.kids || []), kidId];
+    else S.members[id][u.email] = { email: u.email, name: u.name || '', role, kids: [kidId], self: true, addedAt: Date.now() };
+    fire();
+  },
+  async createKidAndClaim(id, kidId, data, u, hasMember) {
+    const st = S.dirs[id].settings || {};
+    if (S.blocked[id]?.[u.email] || (st.claimMode || 'self') !== 'self' || (st.newKidMode || 'approve') !== 'self') throw authErr('permission-denied');
+    const m = S.members[id][u.email];
+    if (m && (m.role !== 'parent' || (m.kids || []).length)) throw authErr('permission-denied');
+    S.kids[id][kidId] = { ...clone(data), id: kidId, parentEmails: [u.email], createdBy: u.email };
+    if (m) m.kids = [kidId];
     else S.members[id][u.email] = { email: u.email, name: u.name || '', role: 'parent', kids: [kidId], self: true, addedAt: Date.now() };
     fire();
   },

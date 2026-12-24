@@ -170,10 +170,20 @@ export const api = {
     return ops.length;
   },
   // Self-service link: add me as a parent of the card. The rules accept it only as this exact pair of writes (card gains exactly me + my member doc).
-  async claimKid(id, kidId, me, hasMember) {
+  async claimKid(id, kidId, me, hasMember, role = 'parent') {
     const b = writeBatch(db);
-    // Confirming "this is my child" also counts as verifying the card (verified/verifiedBy are checked by the rules).
-    b.update(doc(db, 'dirs', id, 'kids', kidId), { parentEmails: arrayUnion(me.email), verified: true, verifiedAt: new Date().toISOString(), verifiedBy: me.email });
+    // A parent confirming "this is my child" also verifies the card (verified/verifiedBy are checked by the rules). A child's own account does not.
+    const ver = role === 'parent' ? { verified: true, verifiedAt: new Date().toISOString(), verifiedBy: me.email } : {};
+    b.update(doc(db, 'dirs', id, 'kids', kidId), { parentEmails: arrayUnion(me.email), ...ver });
+    const mref = doc(db, 'dirs', id, 'members', me.email);
+    if (hasMember) b.update(mref, { kids: arrayUnion(kidId) });
+    else b.set(mref, { email: me.email, name: me.name || '', role, kids: [kidId], addedAt: serverTimestamp(), addedBy: me.email, self: true });
+    await b.commit();
+  },
+  // A parent adds a child who is not on the list (when the admin allows it): the new card and my own member document in one batch.
+  async createKidAndClaim(id, kidId, data, me, hasMember) {
+    const b = writeBatch(db);
+    b.set(doc(db, 'dirs', id, 'kids', kidId), { ...data, parentEmails: [me.email], createdAt: serverTimestamp(), createdBy: me.email });
     const mref = doc(db, 'dirs', id, 'members', me.email);
     if (hasMember) b.update(mref, { kids: arrayUnion(kidId) });
     else b.set(mref, { email: me.email, name: me.name || '', role: 'parent', kids: [kidId], addedAt: serverTimestamp(), addedBy: me.email, self: true });

@@ -179,6 +179,29 @@ await t('self-link may set verification as the claimer, not as someone else', as
   await assertSucceeds(mk('new@x.com'));
 });
 
+
+// ---- settings newKidMode / kidsEdit (24.12.2026, third round) ----
+const setSettings = patch => env.withSecurityRulesDisabled(c => setDoc(doc(c.firestore(), 'dirs', D), { title: 'ד3', createdBy: 'admin@x.com', settings: { joinMode: 'roster', claimMode: 'self', ...patch } }));
+const newCard = (email, kid, extra = {}) => { const db = who(email), b = writeBatch(db);
+  b.set(doc(db, ...path('kids', kid)), { first: 'חדש', last: 'ילד', parentEmails: [email], deleted: false, createdBy: email, ...extra });
+  b.set(doc(db, ...path('members', email)), { email, name: 'n', role: 'parent', kids: [kid], addedBy: email, addedAt: new Date(), self: true });
+  return b.commit(); };
+await t('new card by a stranger is refused while newKidMode is approve (default)', () => assertFails(newCard('fresh@x.com', 'kn1')));
+await t('new card by a stranger works when newKidMode is self', async () => { await setSettings({ newKidMode: 'self' }); await assertSucceeds(newCard('fresh@x.com', 'kn2')); await setSettings({}); });
+await t('...but not when claimMode is approve', async () => { await setSettings({ newKidMode: 'self', claimMode: 'approve' }); await assertFails(newCard('fresh@x.com', 'kn3')); await setSettings({}); });
+await t('...and the new card must list only me as parent', async () => { await setSettings({ newKidMode: 'self' }); await assertFails(newCard('fresh@x.com', 'kn4', { parentEmails: ['fresh@x.com', 'other@x.com'] })); await setSettings({}); });
+await t('a child account (viewer) cannot edit the card while kidsEdit is off', async () => {
+  await env.withSecurityRulesDisabled(async c => { await setDoc(doc(c.firestore(), ...path('members', 'kid@x.com')), { email: 'kid@x.com', role: 'viewer', kids: ['k4'] }); await setDoc(doc(c.firestore(), ...path('kids', 'k4')), { first: 'ט', last: 'י', parentEmails: ['kid@x.com'], deleted: false }); });
+  await assertFails(updateDoc(doc(who('kid@x.com'), ...path('kids', 'k4')), { address: 'x' }));
+});
+await t('...and can when kidsEdit is on', async () => { await setSettings({ kidsEdit: true }); await assertSucceeds(updateDoc(doc(who('kid@x.com'), ...path('kids', 'k4')), { address: 'x' })); await setSettings({}); });
+await t('a child account can link itself to a card (role viewer)', () => {
+  const db = who('kid2@x.com'), b = writeBatch(db);
+  b.update(doc(db, ...path('kids', 'k2')), { parentEmails: arrayUnion('kid2@x.com') });
+  b.set(doc(db, ...path('members', 'kid2@x.com')), { email: 'kid2@x.com', name: '', role: 'viewer', kids: ['k2'], addedBy: 'kid2@x.com', addedAt: new Date(), self: true });
+  return assertSucceeds(b.commit());
+});
+
 console.log(`\n${n} passed, ${bad} failed`);
 await env.cleanup();
 process.exit(bad ? 1 : 0);

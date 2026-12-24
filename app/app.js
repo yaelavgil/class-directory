@@ -121,10 +121,13 @@ const isAdmin = () => st.member?.role === 'admin';
 // A member sees the class only once tied to a child (admins always). Mirrors isLinked() in firestore.rules.
 const isLinked = () => isAdmin() || (st.member?.kids || []).length > 0;
 const claimOpen = () => (st.dir?.settings?.claimMode || 'self') === 'self';
+// Settings the admin chooses: may a parent add a child who is not on the list without approval, and may a child's own account edit.
+const newKidSelf = () => claimOpen() && st.dir?.settings?.newKidMode === 'self';
+const myEditOk = () => st.member?.role !== 'viewer' || st.dir?.settings?.kidsEdit === true;
 // A card is "verified" once a linked parent confirmed it ("this is my child") or saved a change. An admin's own edits do not count.
-const isParentOf = k => !!st.user && (k.parentEmails || []).includes(st.user.email);
+const isParentOf = k => !!st.user && (k.parentEmails || []).includes(st.user.email) && myEditOk();
 const tsMs = v => (v?.toMillis ? v.toMillis() : typeof v === 'number' ? v : v ? Date.parse(v) || 0 : 0);
-const canEdit = k => isAdmin() || (st.user && (k.parentEmails || []).includes(st.user.email));
+const canEdit = k => isAdmin() || isParentOf(k);
 const fields = () => ({ ...FIELD_DEFAULTS, ...(st.dir?.settings?.fields || {}) });
 const liveKids = () => st.kids.filter(k => !k.deleted).sort(byName);
 const clearSubs = () => { st.unsub.forEach(u => u()); st.unsub = []; };
@@ -321,7 +324,7 @@ function claimView() {
     if (!c.matches.length) return `${titleBlock()}${userBar()}
       <section class="panel">
         <h2><span class="ico q">?</span>${esc(`${c.first} ${c.last}`.trim())} לא מופיע/ה בדף</h2>
-        ${c.role === 'parent' ? `${lines('אפשר להוסיף את הילד/ה בעצמכם.', 'ממלאים את הפרטים, כולל תמונה, והמנהלת מאשרת.')}
+        ${c.role === 'parent' ? `${newKidSelf() ? lines('אפשר להוסיף את הילד/ה בעצמכם.', 'ממלאים את הפרטים, כולל תמונה, והילד/ה נכנס/ת לדף מיד.') : lines('אפשר להוסיף את הילד/ה בעצמכם.', 'ממלאים את הפרטים, כולל תמונה, והמנהלת מאשרת.')}
           <div class="actions"><button class="btn" data-act="claimaddkid">כן, להוסיף את הילד/ה</button>
           <button class="btn ghost" data-act="claimback">לא, לנסות שוב</button></div>`
         : `${lines('כדאי לבדוק את האיות.', 'אפשר גם לשלוח בקשה למנהלי הדף והם יטפלו.')}
@@ -633,7 +636,7 @@ function kidDialog(k, opts = {}) {
     <button type="button" class="link danger" data-act="delprow" aria-label="הסרה">✕</button></div>`;
   const d = openDialog(`
     <h2>${asReq ? `הוספת ${esc(opts.first || 'הילד/ה')} לדף הקשר` : isNew ? 'הוספת ילד/ה' : `עריכת ${esc(fullName(k))}`}</h2>
-    ${asReq ? `<p class="hint">הפרטים נשלחים למנהלי הדף. אחרי האישור הילד/ה נכנס/ת לדף, ואתם רואים את הכיתה. אפשר למלא כמה שיש עכשיו ולהשלים אחר כך.</p>` : ''}
+    ${asReq ? `<p class="hint">${newKidSelf() ? 'אחרי השמירה הילד/ה נכנס/ת לדף ואתם רואים את הכיתה.' : 'הפרטים נשלחים למנהלי הדף. אחרי האישור הילד/ה נכנס/ת לדף, ואתם רואים את הכיתה.'} אפשר למלא כמה שיש עכשיו ולהשלים אחר כך.</p>` : ''}
     <form data-form="kid" data-id="${isNew ? '' : k.id}" ${asReq ? 'data-mode="request"' : ''}>
       ${f.photo ? `<div class="photoedit"><button type="button" class="photo" data-act="dlgphoto" aria-label="בחירת תמונה">${k.photo ? `<img src="${esc(k.photo)}" alt="">` : `<span class="initials">+</span>`}</button>
         <div><button type="button" class="btn ghost" data-act="dlgphoto">${k.photo ? 'החלפה / מיקום וזום' : 'בחירת תמונה'}</button>
@@ -660,9 +663,9 @@ function kidDialog(k, opts = {}) {
       <button type="button" class="link" data-act="addprow">+ הוספת הורה</button>
       ${isAdmin() ? `<label class="span2">מיילים של הורים שיכולים לערוך את הכרטיס (מופרדים בפסיק)
         <textarea name="parentEmails" rows="2" dir="ltr">${esc((k.parentEmails || []).join(', '))}</textarea></label>` : ''}
-      ${asReq ? `<label>הנייד שלכם<input name="reqphone" type="tel" dir="ltr" placeholder="05X-XXXXXXX"><small class="hint">כדי שהמנהלת תשלח לכם את הקישור בוואטסאפ.</small></label>` : ''}
+      ${asReq && !newKidSelf() ? `<label>הנייד שלכם<input name="reqphone" type="tel" dir="ltr" placeholder="05X-XXXXXXX"><small class="hint">כדי שהמנהלת תשלח לכם את הקישור בוואטסאפ.</small></label>` : ''}
       <div class="dlg-actions">
-        <button class="btn">${asReq ? 'שליחה לאישור' : 'שמירה'}</button>
+        <button class="btn">${asReq ? (newKidSelf() ? 'הוספה' : 'שליחה לאישור') : 'שמירה'}</button>
         ${isNew ? '' : `<button type="button" class="btn ghost danger" data-act="softdel" data-id="${k.id}">מחיקת הכרטיס</button>`}
       </div>
     </form>`, 'kid-dlg');
@@ -808,6 +811,14 @@ function fillAdmin(d = $('dialog.admin-dlg')) {
       <fieldset class="span2 optset"><legend>איך הורה מתחבר לילד/ה שלו</legend>
         <label class="opt"><input type="radio" name="claimMode" value="self" ${(s.claimMode || 'self') === 'self' ? 'checked' : ''}><span><b>כל מי שיש לו את הקישור מתחבר לבד</b><small>בוחר את הילד/ה, מאשר, ומקושר מיד, גם הורה שני.<br>אם נכנס מישהו שלא אמור, מסירים אותו בלשונית ״הצטרפו לאחרונה״.</small></span></label>
         <label class="opt"><input type="radio" name="claimMode" value="approve" ${s.claimMode === 'approve' ? 'checked' : ''}><span><b>כל הורה מחכה לאישור (הכי סגור)</b><small>שום קישור לא נוצר בלי אישור שלכם.</small></span></label>
+      </fieldset>
+      <fieldset class="span2 optset"><legend>ילד/ה שלא מופיע/ה ברשימה</legend>
+        <label class="opt"><input type="radio" name="newKidMode" value="self" ${s.newKidMode === 'self' ? 'checked' : ''}><span><b>ההורה מוסיף ללא אישור</b><small>הכרטיס נוצר מיד והילד/ה נכנס/ת לכיתה.<br>כרטיס שנוסף בטעות מוחקים בסל.<br>עובד רק כשההתחברות לבד פתוחה.</small></span></label>
+        <label class="opt"><input type="radio" name="newKidMode" value="approve" ${s.newKidMode !== 'self' ? 'checked' : ''}><span><b>ההוספה מחכה לאישור שלכם</b><small>הפרטים מגיעים אליכם בלשונית ״בקשות״.</small></span></label>
+      </fieldset>
+      <fieldset class="span2 optset"><legend>עריכה על ידי הילדים</legend>
+        <label class="opt"><input type="radio" name="kidsEdit" value="no" ${s.kidsEdit !== true ? 'checked' : ''}><span><b>הילדים רק צופים</b><small>את הפרטים עורכים ההורים והמנהלות.</small></span></label>
+        <label class="opt"><input type="radio" name="kidsEdit" value="yes" ${s.kidsEdit === true ? 'checked' : ''}><span><b>ילד/ה יכול/ה לערוך את הכרטיס של עצמו/ה</b><small>רק מי שמקושר/ת לכרטיס הזה.</small></span></label>
       </fieldset>
       <fieldset class="span2 optset"><legend>שדות בכרטיס</legend><div class="checks">
         ${FIELD_DEFS.map(([k, l]) => `<label class="inline"><input type="checkbox" name="f_${k}" ${f[k] ? 'checked' : ''}> ${l}</label>`).join('')}
@@ -1059,7 +1070,7 @@ document.addEventListener('submit', e => {
       if (await api.dirExists(slug)) { toast('הכתובת הזו כבר תפוסה'); return; }
       await api.createDir(slug, {
         title: v('title'), year: v('year'), school: v('school'), city: v('city'), color: 'sky', doodles: true,
-        settings: { joinMode: 'roster', claimMode: 'self', fields: { birth: true, address: true, kidPhone: true, photo: true } },
+        settings: { joinMode: 'roster', claimMode: 'self', newKidMode: 'approve', kidsEdit: false, fields: { birth: true, address: true, kidPhone: true, photo: true } },
       }, st.user);
       location.href = `${CD.base}?d=${encodeURIComponent(slug)}${DEMO ? '&demo' : ''}`;
     } else if (kind === 'pwauth') {
@@ -1077,13 +1088,13 @@ document.addEventListener('submit', e => {
     } else if (kind === 'claimconfirm') {
       const c = st.claim;
       c.kid = c.matches.find(m => m.id === f.elements.kid.value);
-      const asParent = st.member ? st.member.role === 'parent' : c.role === 'parent';
+      const myRole = st.member ? st.member.role : c.role;
       c.already = false;
-      if (asParent && claimOpen()) {
+      if ((myRole === 'parent' || myRole === 'viewer') && claimOpen()) {
         // First parent of a card: linked at once. The rules allow it only while the card has no parent yet.
         st.openEditFor = c.kid.id;   // set first: the card can arrive before this call returns
         try {
-          await api.claimKid(st.dirId, c.kid.id, { ...st.user, name: st.user.name || c.yourname }, !!st.member);
+          await api.claimKid(st.dirId, c.kid.id, { ...st.user, name: st.user.name || c.yourname }, !!st.member, myRole);
           st.claim = null;
           toast('הילד/ה קושר/ה אליכם ✓ אפשר להשלים את הפרטים');
           return;
@@ -1109,6 +1120,16 @@ document.addEventListener('submit', e => {
       for (const n of ['birth', 'address', 'kidPhone', 'bookName', 'gender']) if (f.elements[n]) data[n] = v(n);
       if (f.elements.bookName && !data.bookName) data.bookName = `${data.first} ${data.last}`.trim();
       if (isAdmin() && f.elements.parentEmails) data.parentEmails = v('parentEmails').split(/[,\s]+/).map(s => s.toLowerCase()).filter(Boolean);
+      if (f.dataset.mode === 'request' && newKidSelf()) {
+        // Allowed by the admin: the card is created at once and I am its parent (one batch, checked by the rules).
+        const kidId = api.newKidId(st.dirId);
+        Object.assign(data, verifyPatch());
+        await api.createKidAndClaim(st.dirId, kidId, { photo: f._photo?.photo || '', babyPhoto: '', grade1Photo: '', ...data, bookName: data.bookName || `${data.first} ${data.last}`.trim(), deleted: false },
+          { ...st.user, name: st.user.name || st.claim?.yourname || '' }, !!st.member);
+        if (f._photo) await api.savePhoto(st.dirId, kidId, f._photo, st.user);
+        f.closest('dialog').close(); st.claim = null; toast('הילד/ה נוסף/ה ✓');
+        return;
+      }
       if (f.dataset.mode === 'request') {
         const phone = v('reqphone');
         if (phone && !phoneOk(phone)) { toast('המספר לא נראה תקין'); return; }
@@ -1179,7 +1200,7 @@ document.addEventListener('submit', e => {
       const fl = {}; for (const [k] of FIELD_DEFS) fl[k] = f.elements['f_' + k].checked;
       await api.updateDir(st.dirId, {
         title: v('title'), year: v('year'), school: v('school'), city: v('city'), color: f.color.value, doodles: f.doodles.checked,
-        settings: { joinMode: f.joinMode.value, claimMode: f.claimMode.value, fields: fl },
+        settings: { joinMode: f.joinMode.value, claimMode: f.claimMode.value, newKidMode: f.newKidMode.value, kidsEdit: f.kidsEdit.value === 'yes', fields: fl },
       });
       toast('ההגדרות נשמרו ✓');
     }
