@@ -11,10 +11,47 @@ const loadImage = src => new Promise((res, rej) => {
   img.src = src;
 });
 
+// iPhone pictures are HEIC. Phones convert them to JPEG when you pick from the gallery; a HEIC file picked on a computer
+// only opens in Safari, so say what to do instead of a generic error.
+const isHeic = f => /hei[cf]/i.test(f?.type || '') || /\.hei[cf]$/i.test(f?.name || '');
+const openFailMsg = f => isHeic(f)
+  ? 'תמונת iPhone בפורמט HEIC לא נפתחת בדפדפן הזה. מהטלפון: בוחרים אותה מהגלריה (הוא ממיר לבד). מהמחשב: פותחים בתוכנת התמונות ושומרים או מייצאים כ-JPG.'
+  : 'לא הצלחנו לפתוח את הקובץ. נסו תמונה בפורמט JPG, PNG או WEBP.';
+
+// HEIC is what iPhones shoot. Phones hand over a JPEG when you pick from the gallery, but a HEIC file picked on a computer
+// does not open in Chrome or Firefox. Only then do we load a converter, once, pinned to an exact version and checked
+// against its hash, so a changed or tampered file simply does not run.
+const HEIC_LIB = { src: 'https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js', sri: 'sha384-OTofQ0MEeiSgh62havBcemCIK0gqj809wX6UA0uPISNMRnR6NZyCdGzX3SbLrgwL' };
+let heicLoading;
+const loadHeicLib = () => heicLoading ||= new Promise((res, rej) => {
+  if (window.heic2any) return res(window.heic2any);
+  const s = document.createElement('script');
+  s.src = HEIC_LIB.src; s.integrity = HEIC_LIB.sri; s.crossOrigin = 'anonymous';
+  s.onload = () => res(window.heic2any); s.onerror = () => { heicLoading = null; rej(new Error('heic lib')); };
+  document.head.append(s);
+});
+// Looks at the file itself, not its name or type: a drag from Photos can arrive with no type at all.
+async function looksHeic(f) {
+  if (isHeic(f)) return true;
+  try { return /ftyp(heic|heix|hevc|hevx|heim|heis|mif1|msf1)/.test(String.fromCharCode(...new Uint8Array(await f.slice(4, 12).arrayBuffer()))); } catch { return false; }
+}
+// A file with no type at all (a drag out of Photos) is let through; opening it decides.
+export const isImageFile = f => !!f && (!f.type || f.type.startsWith('image/') || isHeic(f));
+async function heicToJpegBlob(file) {
+  const busy = document.createElement('div');
+  busy.className = 'toast'; busy.textContent = 'ממירים תמונת iPhone…'; document.body.append(busy);
+  try { const out = await (await loadHeicLib())({ blob: file, toType: 'image/jpeg', quality: 0.85 }); return Array.isArray(out) ? out[0] : out; }
+  finally { busy.remove(); }
+}
+
 // File/Blob/URL → downscaled JPEG data URL, so originals fit in a Firestore document.
 export async function toOriginal(src) {
-  const url = typeof src === 'string' ? src : URL.createObjectURL(src);
-  const img = await loadImage(url);
+  let img;
+  if (typeof src === 'string') img = await loadImage(src);
+  else {
+    try { img = await loadImage(URL.createObjectURL(src)); }
+    catch (err) { if (!(await looksHeic(src))) throw err; img = await loadImage(URL.createObjectURL(await heicToJpegBlob(src))); }
+  }
   const k = Math.min(1, ORIG_MAX / Math.max(img.naturalWidth, img.naturalHeight));
   const c = document.createElement('canvas');
   c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
@@ -117,14 +154,14 @@ export function openCropper({ original, crop, title = 'מיקום התמונה' 
     range.addEventListener('input', () => setZoom(+range.value));
 
     const replace = async file => {
-      if (!file || !file.type.startsWith('image/')) return;
+      if (!isImageFile(file)) return;
       try { await load(await toOriginal(file), null); }
-      catch { alert('לא הצלחנו לפתוח את הקובץ. נסו תמונה בפורמט JPG או PNG.'); }
+      catch { alert(openFailMsg(file)); }
     };
     d.querySelector('input[type=file]').addEventListener('change', e => replace(e.target.files[0]));
     d.addEventListener('dragover', e => e.preventDefault());
     d.addEventListener('drop', e => { e.preventDefault(); replace(e.dataTransfer.files[0]); });
-    const onPaste = e => { const f = [...(e.clipboardData?.files || [])][0]; if (f) replace(f); };
+    const onPaste = e => { const f = [...(e.clipboardData?.files || [])].find(isImageFile); if (f) replace(f); };
     document.addEventListener('paste', onPaste);
 
     const finish = val => { document.removeEventListener('paste', onPaste); d.close(); d.remove(); resolve(val); };
@@ -164,15 +201,15 @@ export function pickImage() {
       d.close(); d.remove();
       if (!file) return resolve(null);
       try { resolve(await toOriginal(file)); }
-      catch { alert('לא הצלחנו לפתוח את הקובץ. נסו תמונה בפורמט JPG או PNG.'); resolve(null); }
+      catch { alert(openFailMsg(file)); resolve(null); }
     };
-    const onPaste = e => { const f = [...(e.clipboardData?.files || [])].find(f => f.type.startsWith('image/')); if (f) finish(f); };
+    const onPaste = e => { const f = [...(e.clipboardData?.files || [])].find(isImageFile); if (f) finish(f); };
     document.addEventListener('paste', onPaste);
     d.querySelector('input').addEventListener('change', e => finish(e.target.files[0]));
     const dz = d.querySelector('.dropzone');
     dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('over'); });
     dz.addEventListener('dragleave', () => dz.classList.remove('over'));
-    dz.addEventListener('drop', e => { e.preventDefault(); finish([...e.dataTransfer.files].find(f => f.type.startsWith('image/'))); });
+    dz.addEventListener('drop', e => { e.preventDefault(); finish([...e.dataTransfer.files].find(isImageFile)); });
     d.querySelector('[data-c=cancel]').onclick = () => finish(null);
     d.addEventListener('cancel', e => { e.preventDefault(); finish(null); });
     d.showModal();

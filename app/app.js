@@ -336,10 +336,13 @@ function claimView() {
   if (c.step === 'confirm') {
     if (!c.matches.length) return `${titleBlock()}${userBar()}
       <section class="panel">
-        <h2>לא מצאנו את השם הזה</h2>
-        <p>בדקו את האיות (שם פרטי ושם משפחה, כפי שרשום בכיתה), או שלחו בקשה למנהלי הדף והם יטפלו.</p>
-        <button class="btn" data-act="claimback">נסו שוב</button>
-        <button class="btn ghost" data-act="claimnotfound">שלחו בקשה למנהלי הדף</button>
+        <h2>${esc(`${c.first} ${c.last}`.trim())} עוד לא מופיע/ה בדף הקשר</h2>
+        ${c.role === 'parent' ? `<p>להוסיף את הילד/ה? תוכלו למלא את כל הפרטים, כולל תמונה, והמנהלת תאשר.</p>
+          <button class="btn" data-act="claimaddkid">כן, להוסיף את הילד/ה</button>
+          <button class="btn ghost" data-act="claimback">לא, אולי האיות שונה. נסו שוב</button>`
+        : `<p>בדקו את האיות (שם פרטי ושם משפחה, כפי שרשום בכיתה), או שלחו בקשה למנהלי הדף והם יטפלו.</p>
+          <button class="btn" data-act="claimback">נסו שוב</button>
+          <button class="btn ghost" data-act="claimnotfound">שלחו בקשה למנהלי הדף</button>`}
       </section>`;
     return `${titleBlock()}${userBar()}
       <section class="panel">
@@ -524,10 +527,13 @@ const slotBox = (s, k) => `<div class="slot" data-slot="${s.slot}">
   <button type="button" class="link danger" data-act="delslot" data-slot="${s.slot}" ${k[s.field] ? '' : 'hidden'}>הסרה</button>
 </div>`;
 
-function kidDialog(k) {
+// opts.request: a parent adding a child who is not on the list yet. The details go to the admins as a request (nothing is
+// created until they approve), so the form is the same one, minus the extra photo slots, which need a saved card.
+function kidDialog(k, opts = {}) {
   const f = fields();
   const isNew = !k;
-  k = k || { first: '', last: '', bookName: '', gender: '', birth: '', address: '', kidPhone: '', parents: [{ role: 'אמא', name: '', phone: '' }, { role: 'אבא', name: '', phone: '' }], parentEmails: [] };
+  const asReq = !!opts.request;
+  k = k || { first: opts.first || '', last: opts.last || '', bookName: '', gender: '', birth: '', address: '', kidPhone: '', parents: [{ role: 'אמא', name: '', phone: '' }, { role: 'אבא', name: '', phone: '' }], parentEmails: [] };
   // Offered pre-filled from the name, for the parent to confirm or correct.
   const bookName = k.bookName || fullName(k);
   const pRow = (p = {}) => `<div class="prow">
@@ -536,8 +542,9 @@ function kidDialog(k) {
     <input name="pphone" type="tel" placeholder="נייד" value="${esc(p.phone || '')}" dir="ltr">
     <button type="button" class="link danger" data-act="delprow" aria-label="הסרה">✕</button></div>`;
   const d = openDialog(`
-    <h2>${isNew ? 'הוספת ילד/ה' : `עריכת ${esc(fullName(k))}`}</h2>
-    <form data-form="kid" data-id="${isNew ? '' : k.id}">
+    <h2>${asReq ? `הוספת ${esc(opts.first || 'הילד/ה')} לדף הקשר` : isNew ? 'הוספת ילד/ה' : `עריכת ${esc(fullName(k))}`}</h2>
+    ${asReq ? `<p class="hint">הפרטים נשלחים למנהלי הדף. אחרי האישור הילד/ה נכנס/ת לדף, ואתם רואים את הכיתה. אפשר למלא כמה שיש עכשיו ולהשלים אחר כך.</p>` : ''}
+    <form data-form="kid" data-id="${isNew ? '' : k.id}" ${asReq ? 'data-mode="request"' : ''}>
       ${f.photo ? `<div class="photoedit"><button type="button" class="photo" data-act="dlgphoto" aria-label="בחירת תמונה">${k.photo ? `<img src="${esc(k.photo)}" alt="">` : `<span class="initials">+</span>`}</button>
         <div><button type="button" class="btn ghost" data-act="dlgphoto">${k.photo ? 'החלפה / מיקום וזום' : 'בחירת תמונה'}</button>
         ${k.photo ? `<button type="button" class="link danger" data-act="delphoto">הסרת התמונה</button>` : ''}</div>
@@ -553,7 +560,7 @@ function kidDialog(k) {
         ${f.kidPhone ? `<label>הנייד של הילד/ה<input type="tel" name="kidPhone" value="${esc(k.kidPhone)}" dir="ltr" placeholder="אם יש"></label>` : ''}
         ${f.address ? `<label class="span2">כתובת<input name="address" value="${esc(k.address)}" placeholder="רחוב ומספר, יישוב" data-maxlen="60"></label>` : ''}
       </div>
-      ${f.memories ? `<fieldset class="memories">
+      ${f.memories && !asReq ? `<fieldset class="memories">
         <legend>תמונות משנים קודמות — לא חובה</legend>
         <p class="hint">נשמור אותן לספר המחזור בכיתה ו׳.</p>
         <div class="slots">${PHOTO_SLOTS.map(s => slotBox(s, k)).join('')}</div>
@@ -563,8 +570,9 @@ function kidDialog(k) {
       <button type="button" class="link" data-act="addprow">+ הוספת הורה</button>
       ${isAdmin() ? `<label class="span2">מיילים של הורים שיכולים לערוך את הכרטיס (מופרדים בפסיק)
         <textarea name="parentEmails" rows="2" dir="ltr">${esc((k.parentEmails || []).join(', '))}</textarea></label>` : ''}
+      ${asReq ? `<label>הנייד שלכם (לא חובה)<input name="reqphone" type="tel" dir="ltr" placeholder="05X-XXXXXXX"><small class="hint">כדי שהמנהלת תוכל לשלוח לכם את הקישור בוואטסאפ.</small></label>` : ''}
       <div class="dlg-actions">
-        <button class="btn">שמירה</button>
+        <button class="btn">${asReq ? 'שליחה לאישור' : 'שמירה'}</button>
         ${isNew ? '' : `<button type="button" class="btn ghost danger" data-act="softdel" data-id="${k.id}">מחיקת הכרטיס</button>`}
       </div>
     </form>`, 'kid-dlg');
@@ -587,6 +595,19 @@ const blockAddr = email => api.blockEmail(st.dirId, email, {
   kidIds: st.kids.filter(k => (k.parentEmails || []).includes(email)).map(k => k.id),
   requestIds: st.requests.filter(r => r.email === email).map(r => r.id),
 }, st.user);
+// A request's newKid comes from someone not yet approved: only known fields, plain strings, a real JPEG data URL, bounded sizes.
+const cleanNewKid = nk => {
+  const s = (v, n) => sanitizeText(String(v ?? '')).slice(0, n);
+  return {
+    first: s(nk.first, 24), last: s(nk.last, 24), bookName: s(nk.bookName, BOOKNAME_MAX), gender: ['f', 'm', 'x'].includes(nk.gender) ? nk.gender : '',
+    birth: /^\d{4}-\d{2}-\d{2}$/.test(nk.birth || '') ? nk.birth : '', address: s(nk.address, 60), kidPhone: s(nk.kidPhone, 20),
+    parents: (Array.isArray(nk.parents) ? nk.parents : []).slice(0, 4).map(p => ({ role: ['אמא', 'אבא', ''].includes(p?.role) ? p.role : '', name: s(p?.name, 24), phone: s(p?.phone, 20) })),
+    photo: typeof nk.photo === 'string' && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(nk.photo) && nk.photo.length < 300000 ? nk.photo : '',
+  };
+};
+const newKidPreview = k => `<div class="newkid">${k.photo ? `<img src="${k.photo}" alt="">` : ''}<div>
+  ${[k.birth && `יום הולדת: ${fmtBirth(k.birth)}`, k.address && `כתובת: ${esc(k.address)}`, k.kidPhone && `נייד הילד/ה: ${esc(fmtPhone(k.kidPhone))}`,
+    ...k.parents.filter(p => p.name || p.phone).map(p => `${esc(p.role || 'הורה')}: ${esc(p.name)} ${esc(fmtPhone(p.phone))}`)].filter(Boolean).join('<br>') || '<span class="muted">רק השם</span>'}</div></div>`;
 const inviteText = m => {
   const names = m.kidNames || (m.kids || []).map(id => { const k = st.kids.find(x => x.id === id); return k ? fullName(k) : ''; }).filter(Boolean);
   return `שלום${m.name ? ' ' + m.name : ''}, אישרתי את הצטרפותך לדף הקשר של ${classLabel(st.dir.title)}${names.length ? ` (${names.join(', ')})` : ''}.\nאפשר להיכנס, להשלים את הפרטים ולערוך אותם כאן:\n${dirUrl(st.dirId)}`;
@@ -626,7 +647,7 @@ function fillAdmin(d = $('dialog.admin-dlg')) {
         ${taken.length ? `<p class="warn">הורה נוסף: ל${esc(taken.map(fullName).join(', '))} כבר מקושר ${esc(taken.flatMap(k => k.parentEmails).join(', '))}. בדקי שהבקשה באמת ממשפחה.</p>` : ''}
         <label class="inline">תפקיד <select name="role">${['parent', 'viewer', 'admin'].map(x => `<option value="${x}" ${(r.role === x) ? 'selected' : ''}>${ROLE_HE[x]}</option>`).join('')}</select></label>
         <p class="lbl">מקושר/ת לכרטיס של:</p>${kidChips('kid', r.kids || [])}
-        ${r.newKid ? `<label class="inline"><input type="checkbox" name="mknew" checked> השם לא נמצא ברשימה. ליצור כרטיס חדש: <b>${esc(r.newKid.first)} ${esc(r.newKid.last)}</b></label>` : ''}
+        ${r.newKid ? newKidPreview(cleanNewKid(r.newKid)) + `<label class="inline"><input type="checkbox" name="mknew" checked> השם לא נמצא ברשימה. ליצור כרטיס חדש: <b>${esc(r.newKid.first)} ${esc(r.newKid.last)}</b></label>` : ''}
         <div class="dlg-actions"><button class="btn">אישור</button><button type="button" class="btn ghost danger" data-act="reject" data-id="${esc(r.id)}">דחייה</button><button type="button" class="link danger" data-act="rejectblock" data-id="${esc(r.id)}">דחייה וחסימה</button></div>
       </form>`; }).join('') : (done ? '' : `<p class="muted">אין בקשות ממתינות 🎉</p>`));
   } else if (t === 'members') {
@@ -774,6 +795,7 @@ const onAction = guard(async el => {
   else if (a === 'verified') { await api.refreshUser(); if (st.user && !st.user.verified) toast('המייל עוד לא אומת. לחצו על הקישור במייל ונסו שוב'); }
   else if (a === 'resendverify') { await api.resendVerification(); toast('שלחנו שוב'); }
   else if (a === 'claimback') { const c = st.claim; st.claim = { step: 'name', role: c?.role || 'parent', first: c?.first || '', last: c?.last || '', yourname: c?.yourname || '' }; render(); }
+  else if (a === 'claimaddkid') kidDialog(null, { request: true, first: st.claim.first, last: st.claim.last });
   else if (a === 'claimnotfound') { st.claim.step = 'approval'; st.claim.kid = null; st.claim.already = false; render(); }
   else if (a === 'dismissapproved') { st.approved.splice(+el.dataset.i, 1); fillAdmin(); }
   else if (a === 'copyinvite') {
@@ -940,6 +962,16 @@ document.addEventListener('submit', e => {
       for (const n of ['birth', 'address', 'kidPhone', 'bookName', 'gender']) if (f.elements[n]) data[n] = v(n);
       if (f.elements.bookName && !data.bookName) data.bookName = `${data.first} ${data.last}`.trim();
       if (isAdmin() && f.elements.parentEmails) data.parentEmails = v('parentEmails').split(/[,\s]+/).map(s => s.toLowerCase()).filter(Boolean);
+      if (f.dataset.mode === 'request') {
+        const phone = v('reqphone');
+        if (phone && !phoneOk(phone)) { toast('המספר לא נראה תקין'); return; }
+        await api.requestJoin(st.dirId, { ...st.user, name: st.user.name || st.claim?.yourname || '' }, {
+          role: 'parent', kids: [], kidLabels: [], note: '', phone,
+          newKid: { ...data, photo: f._photo?.photo || '' },   // the 480px crop only; the card keeps no larger original
+        });
+        f.closest('dialog').close(); st.claim = null; toast('נשלח למנהלי הדף ✓');
+        return;
+      }
       let kidId = f.dataset.id;
       // A linked parent saving the card confirms it. An admin editing someone else's card does not.
       if (kidId && isParentOf(st.kids.find(x => x.id === kidId) || {})) Object.assign(data, verifyPatch());
@@ -969,7 +1001,12 @@ document.addEventListener('submit', e => {
       await api.approve(st.dirId, r, {
         role: f.role.value, kids,
         newKidId: mk ? api.newKidId(st.dirId) : null,
-        newKid: mk ? { first: r.newKid.first, last: r.newKid.last, bookName: `${r.newKid.first} ${r.newKid.last}`.trim(), gender: '', birth: '', address: '', kidPhone: '', photo: '', babyPhoto: '', grade1Photo: '', parents: [], deleted: false } : null,
+        newKid: mk ? (() => {
+          const nk = cleanNewKid(r.newKid), filled = !!(nk.birth || nk.address || nk.kidPhone || nk.photo || nk.parents.length);
+          return { ...nk, bookName: nk.bookName || `${nk.first} ${nk.last}`.trim(), babyPhoto: '', grade1Photo: '', deleted: false,
+            // Details the parent typed themselves count as verified by that parent.
+            ...(filled ? { verified: true, verifiedAt: new Date().toISOString(), verifiedBy: r.email } : {}) };
+        })() : null,
       }, st.user);
       st.approved.unshift({ email: r.email, name: r.name || '', phone: r.phone || '',
         kidNames: [...kids.map(id => { const k = st.kids.find(x => x.id === id); return k ? fullName(k) : ''; }), mk ? `${r.newKid.first} ${r.newKid.last}`.trim() : ''].filter(Boolean) });

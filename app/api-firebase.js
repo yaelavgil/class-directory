@@ -203,6 +203,8 @@ export const api = {
     if (newKid) {
       b.set(doc(db, 'dirs', id, 'kids', newKidId), { ...newKid, parentEmails: [req.email], createdAt: serverTimestamp(), createdBy: me.email });
       linked.push(newKidId);
+      // A photo the parent attached to the request becomes the card's photo, with itself as the "original" (the same as the Wix import).
+      if (newKid.photo) b.set(doc(db, 'dirs', id, 'photos', newKidId), { original: newKid.photo, crop: null, at: serverTimestamp(), by: me.email });
     }
     // merge + arrayUnion: approving a second request for someone already in must add to their children, not replace them.
     b.set(doc(db, 'dirs', id, 'members', req.email), { email: req.email, name: req.name || '', role, kids: arrayUnion(...linked), ...(req.phone ? { phone: req.phone } : {}), addedAt: serverTimestamp(), addedBy: me.email }, { merge: true });

@@ -169,7 +169,7 @@ export const api = {
   watchRequests(id, cb) { return sub(() => cb(Object.values(S.requests[id] || {}).map(clone))); },
   async approve(id, req, { role, kids, newKidId, newKid }) {
     const linked = [...kids];
-    if (newKid) { S.kids[id][newKidId] = { id: newKidId, ...clone(newKid), parentEmails: [req.email] }; linked.push(newKidId); }
+    if (newKid) { S.kids[id][newKidId] = { id: newKidId, ...clone(newKid), parentEmails: [req.email] }; linked.push(newKidId); if (newKid.photo) S.photos[id + newKidId] = { original: newKid.photo, crop: null }; }
     const prev = S.members[id][req.email];
     S.members[id][req.email] = { ...(prev || {}), addedAt: Date.now(), email: req.email, name: req.name, role, kids: [...new Set([...(prev?.kids || []), ...linked])], ...(req.phone ? { phone: req.phone } : {}) };
     for (const k of kids) S.kids[id][k].parentEmails = [...new Set([...(S.kids[id][k].parentEmails || []), req.email])];

@@ -9,6 +9,7 @@ Live: https://yaelavgil.github.io/class-directory/
   (`claimKid`); a second parent, a child, or a name that is not found becomes a request that an admin approves, and the admin
   then sends the invitation by hand (WhatsApp / email buttons — no automatic sending, because there is no Blaze plan).
 - Only admins and members tied to a child (`members/{me}.kids` not empty) can read the cards. Parents edit only their own child.
+- A parent whose child is not on the list can add them: the full form (details + photo) goes to the admins as a request (`newKid` on the request, 480px crop only); nothing is created until an admin approves. Photos: camera/gallery/file/drag/paste; iPhone HEIC is converted in the browser (`heic2any@0.0.4`, loaded lazily from jsDelivr and pinned by SRI hash).
 - Cards carry `verified/verifiedAt/verifiedBy`: set when a linked parent confirms ("this is my child", or the one-tap "הפרטים נכונים") or saves the card. Unverified cards show "ממתין לאישור ההורים"; admins get a filter + count. An admin's own edits do not verify.
 - Admins can unlink, remove and **block** an email (`dirs/{d}/blocked/{email}`, checked by the rules) and see who joined recently. The Auth account itself cannot be deleted without a server (Blaze); removal + block cuts all access.
 - The class list is never shown before linking: names are looked up through a hashed index (`dirs/{d}/lookup`, built by `app/names.js`).
