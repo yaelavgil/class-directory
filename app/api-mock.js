@@ -8,6 +8,7 @@ const fire = () => subs.forEach(f => f());
 const sub = (fn) => { const f = () => fn(); subs.add(f); queueMicrotask(f); return () => subs.delete(f); };
 const clone = o => JSON.parse(JSON.stringify(o));
 let seq = 100;
+const DAY = 864e5;
 
 export const PERSONAS = [
   { key: 'out', label: 'לא מחובר/ת', user: null },
@@ -20,7 +21,7 @@ export const PERSONAS = [
 ];
 for (const p of PERSONAS) if (p.user && p.user.verified === undefined) p.user.verified = true;
 
-const S = { user: null, dirs: {}, members: {}, kids: {}, requests: {}, lookup: {}, photos: {}, assets: {} };
+const S = { user: null, dirs: {}, members: {}, kids: {}, requests: {}, lookup: {}, photos: {}, assets: {}, blocked: {} };
 
 // id: the directory the page asks for, so ?demo works on a class page and not only at the root.
 export async function seedMock(id = 'd3-2026') {
@@ -34,16 +35,16 @@ export async function seedMock(id = 'd3-2026') {
   S.dirs[d] = { id: d, title: 'כיתה ד3', year: '2026-2027', school: 'בית ספר שדות', city: 'בת חפר', color: 'sky', doodles: true,
     settings: { joinMode: 'roster', claimMode: 'self', fields: { birth: true, address: true, kidPhone: true, photo: true, memories: true, bookName: true, gender: true } },
     createdBy: 'admin@example.com' };
-  S.kids[d] = {};
+  S.kids[d] = {}; S.blocked[d] = {};
   for (const k of kids) S.kids[d][k.id] = { ...k };
   const ids = kids.map(k => k.id);
   if (ids[2]) S.kids[d][ids[2]].parentEmails = ['parent@example.com'];
   if (ids[0]) S.kids[d][ids[0]].parentEmails = ['admin@example.com'];
   if (ids[3]) S.kids[d][ids[3]].parentEmails = ['kid@example.com'];
   S.members[d] = {
-    'admin@example.com': { email: 'admin@example.com', name: 'מנהלת לדוגמה', role: 'admin', kids: ids.slice(0, 1) },
-    'parent@example.com': { email: 'parent@example.com', name: 'הורה לדוגמה', role: 'parent', kids: ids.slice(2, 3) },
-    'kid@example.com': { email: 'kid@example.com', name: 'ילד/ה לדוגמה', role: 'viewer', kids: ids.slice(3, 4) },
+    'admin@example.com': { email: 'admin@example.com', name: 'מנהלת לדוגמה', role: 'admin', kids: ids.slice(0, 1), addedAt: Date.now() - 90 * DAY },
+    'parent@example.com': { email: 'parent@example.com', name: 'הורה לדוגמה', role: 'parent', kids: ids.slice(2, 3), addedAt: Date.now() - 20 * DAY },
+    'kid@example.com': { email: 'kid@example.com', name: 'ילד/ה לדוגמה', role: 'viewer', kids: ids.slice(3, 4), addedAt: Date.now() - 2 * DAY },
   };
   S.requests[d] = {
     'u-x1': { id: 'u-x1', uid: 'u-x1', email: 'req1@example.com', name: 'בקשה לדוגמה', role: 'parent', kids: ids.slice(1, 2), note: 'הורה של הילד/ה השני ברשימה (לדוגמה)', phone: '0501234567' },
@@ -91,7 +92,7 @@ export const api = {
   async createDir(id, data, u) {
     S.dirs[id] = { id, ...clone(data), createdBy: u.email };
     S.members[id] = { [u.email]: { email: u.email, name: u.name, role: 'admin', kids: [] } };
-    S.kids[id] = {}; S.requests[id] = {}; S.lookup[id] = new Map();
+    S.kids[id] = {}; S.requests[id] = {}; S.lookup[id] = new Map(); S.blocked[id] = {};
     fire();
   },
   async updateDir(id, patch) { Object.assign(S.dirs[id], clone(patch)); fire(); },
@@ -115,6 +116,17 @@ export const api = {
     if (m) { const ks = new Set(m.kids || []); kidIds.forEach(k => linked ? ks.add(k) : ks.delete(k)); m.kids = [...ks]; }
     fire();
   },
+  async isBlocked(id, addr) { return !!S.blocked[id]?.[addr]; },
+  watchBlocked(id, cb) { return sub(() => cb(Object.values(S.blocked[id] || {}).map(clone))); },
+  async blockEmail(id, addr, { kidIds = [], requestIds = [] } = {}, u) {
+    addr = addr.toLowerCase();
+    S.blocked[id][addr] = { id: addr, email: addr, at: Date.now(), by: u.email };
+    delete S.members[id][addr];
+    for (const k of kidIds) { const kk = S.kids[id][k]; kk.parentEmails = (kk.parentEmails || []).filter(e => e !== addr); kk.noSelfClaim = true; }
+    for (const r of requestIds) delete S.requests[id][r];
+    fire();
+  },
+  async unblockEmail(id, addr) { delete S.blocked[id][addr]; fire(); },
   async removeMember(id, addr, kidIds) {
     delete S.members[id][addr];
     for (const k of kidIds) { S.kids[id][k].parentEmails = (S.kids[id][k].parentEmails || []).filter(e => e !== addr); S.kids[id][k].noSelfClaim = true; }
@@ -123,6 +135,7 @@ export const api = {
 
   async findKids(id, first, last) {
     const out = [];
+    if (S.blocked[id]?.[me()]) return out;
     for (const key of await typedKeys(id, first, last)) for (const k of S.lookup[id]?.get(key) || []) if (!out.some(o => o.id === k.id)) out.push(clone(k));
     return out;
   },
@@ -130,12 +143,13 @@ export const api = {
   // Same rule as firestore.rules: only a card with no parent yet can be claimed; anything else is permission-denied.
   async claimKid(id, kidId, u, hasMember) {
     const k = S.kids[id][kidId], cm = S.dirs[id].settings?.claimMode || 'self';
+    if (S.blocked[id]?.[u.email]) throw authErr('permission-denied');
     if (!k || k.deleted || k.noSelfClaim || (k.parentEmails || []).length || cm !== 'self') throw authErr('permission-denied');
     const m = S.members[id][u.email];
     if (m && (m.role !== 'parent' || (m.kids || []).length)) throw authErr('permission-denied');   // self-link is for one child, by a parent
-    k.parentEmails = [u.email];
+    Object.assign(k, { parentEmails: [u.email], verified: true, verifiedAt: new Date().toISOString(), verifiedBy: u.email });
     if (m) m.kids = [...(m.kids || []), kidId];
-    else S.members[id][u.email] = { email: u.email, name: u.name || '', role: 'parent', kids: [kidId], self: true };
+    else S.members[id][u.email] = { email: u.email, name: u.name || '', role: 'parent', kids: [kidId], self: true, addedAt: Date.now() };
     fire();
   },
   async reconcileMembers(id, members, kids) {
@@ -149,7 +163,7 @@ export const api = {
     if (n) fire();
     return n;
   },
-  async requestJoin(id, u, req) { S.requests[id][u.uid] = { id: u.uid, uid: u.uid, email: u.email, name: u.name, ...clone(req) }; fire(); },
+  async requestJoin(id, u, req) { if (S.blocked[id]?.[u.email]) throw authErr('permission-denied'); S.requests[id][u.uid] = { id: u.uid, uid: u.uid, email: u.email, name: u.name, ...clone(req) }; fire(); },
   watchMyRequest(id, u, cb) { return sub(() => cb(S.requests[id]?.[u.uid] ? clone(S.requests[id][u.uid]) : null)); },
   async cancelRequest(id, u) { delete S.requests[id][u.uid]; fire(); },
   watchRequests(id, cb) { return sub(() => cb(Object.values(S.requests[id] || {}).map(clone))); },
@@ -157,7 +171,7 @@ export const api = {
     const linked = [...kids];
     if (newKid) { S.kids[id][newKidId] = { id: newKidId, ...clone(newKid), parentEmails: [req.email] }; linked.push(newKidId); }
     const prev = S.members[id][req.email];
-    S.members[id][req.email] = { ...(prev || {}), email: req.email, name: req.name, role, kids: [...new Set([...(prev?.kids || []), ...linked])], ...(req.phone ? { phone: req.phone } : {}) };
+    S.members[id][req.email] = { ...(prev || {}), addedAt: Date.now(), email: req.email, name: req.name, role, kids: [...new Set([...(prev?.kids || []), ...linked])], ...(req.phone ? { phone: req.phone } : {}) };
     for (const k of kids) S.kids[id][k].parentEmails = [...new Set([...(S.kids[id][k].parentEmails || []), req.email])];
     delete S.requests[id][req.id];
     fire();

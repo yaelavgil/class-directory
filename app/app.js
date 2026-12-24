@@ -126,12 +126,18 @@ const st = {
   authMode: 'in',      // gate form: 'in' (sign in) or 'up' (create account)
   claim: null,         // the "which child is yours" flow: { step, role, first, last, yourname, matches, kid, already }
   approved: [],        // requests approved in this session, kept on screen so the admin can send the invitation
+  onlyUnverified: false,   // admin filter: cards no parent has confirmed yet
+  blocked: false,      // this account's email is on the directory's block list
+  blockedList: [],
   openEditFor: null,   // a card to open for editing as soon as it arrives (right after a parent links themself)
 };
 const isAdmin = () => st.member?.role === 'admin';
 // A member sees the class only once tied to a child (admins always). Mirrors isLinked() in firestore.rules.
 const isLinked = () => isAdmin() || (st.member?.kids || []).length > 0;
 const claimOpen = () => (st.dir?.settings?.claimMode || 'self') === 'self';
+// A card is "verified" once a linked parent confirmed it ("this is my child") or saved a change. An admin's own edits do not count.
+const isParentOf = k => !!st.user && (k.parentEmails || []).includes(st.user.email);
+const tsMs = v => (v?.toMillis ? v.toMillis() : typeof v === 'number' ? v : v ? Date.parse(v) || 0 : 0);
 const canEdit = k => isAdmin() || (st.user && (k.parentEmails || []).includes(st.user.email));
 const fields = () => ({ ...FIELD_DEFAULTS, ...(st.dir?.settings?.fields || {}) });
 const liveKids = () => st.kids.filter(k => !k.deleted).sort(byName);
@@ -166,7 +172,7 @@ if (st.dirId) {
 api.onUser(async u => {
   st.user = u;
   clearSubs();
-  st.member = null; st.myReq = null; st.kids = []; st.requests = []; st.members = []; st.claim = null;
+  st.member = null; st.myReq = null; st.kids = []; st.requests = []; st.members = []; st.claim = null; st.blocked = false; st.blockedList = [];
   st.creator = u?.verified ? await api.isCreator() : false;
   // A password account that has not confirmed its mailbox yet can read nothing: the rules require email_verified.
   if (u?.verified && st.dirId && st.dir) {
@@ -179,6 +185,7 @@ api.onUser(async u => {
       render();
     }));
     st.unsub.push(api.watchMyRequest(st.dirId, u, r => { st.myReq = r; render(); }));
+    st.blocked = await api.isBlocked(st.dirId, u.email);
   }
   render();
 });
@@ -198,6 +205,7 @@ function startMemberSubs() {
   if (isAdmin()) {
     memberSubs.push(api.watchRequests(st.dirId, r => { st.requests = r; render(); }));
     memberSubs.push(api.watchMembers(st.dirId, m => { st.members = m; adminSync(); render(); }));
+    memberSubs.push(api.watchBlocked(st.dirId, b => { st.blockedList = b; render(); }));
   }
   st.unsub.push(() => { memberSubs.forEach(u => u()); memberSubs = []; });
 }
@@ -318,6 +326,10 @@ function claimView() {
       <button class="btn ghost" data-act="cancelreq">ביטול הבקשה</button>
     </section>`;
   }
+  if (st.blocked) return `${titleBlock()}${userBar()}
+    <section class="panel"><h2>אין גישה לדף עם החשבון הזה</h2>
+      <p>הכתובת <b dir="ltr">${esc(st.user.email)}</b> לא יכולה להצטרף לדף הזה.</p>
+      <p class="muted">אם זו טעות, אפשר לפנות למנהלת הדף.</p></section>`;
   const c = st.claim || (st.claim = { step: 'name', role: 'parent', first: '', last: '', yourname: st.user.name || '' });
   const intro = st.member ? `<p class="ok">החשבון שלך אושר, אבל הוא עוד לא מקושר לילד/ה. בלי קישור אי אפשר לראות את הדף.</p>` : '';
 
@@ -333,7 +345,7 @@ function claimView() {
       <section class="panel">
         <h2>זה הילד/ה שלך?</h2>
         <form data-form="claimconfirm" class="join">
-          <div class="kidopts">${c.matches.map((m, i) => `<label class="kidopt"><input type="radio" name="kid" value="${esc(m.id)}" ${i === 0 ? 'checked' : ''}><span><b>${esc(m.label)}</b><small>${esc(dirName)}${st.dir.year ? ` · ${esc(st.dir.year)}` : ''}</small></span></label>`).join('')}</div>
+          <div class="kidopts">${c.matches.map((m, i) => `<label class="kidopt"><input type="radio" name="kid" value="${esc(m.id)}" ${i === 0 ? 'checked' : ''}><span><b>${esc(m.label)}</b><small>${esc(dirName)}${st.dir.year ? ` · ${esc(st.dir.year)}` : ''}</small>${(m.parents || []).length ? `<small>הורים: ${esc(m.parents.join(', '))}</small>` : ''}</span></label>`).join('')}</div>
           <p class="hint">${c.role === 'parent' ? 'אחרי האישור תראו את כל הפרטים של הילד/ה ותוכלו להשלים ולעדכן אותם.' : 'בקשה של ילד/ה עוברת לאישור מנהלי הדף.'}</p>
           <button class="btn">${c.role === 'parent' ? 'כן, זה הילד/ה שלי' : 'כן, זה אני'}</button>
           <button type="button" class="btn ghost" data-act="claimback">לא, חזרה</button>
@@ -383,13 +395,16 @@ function claimView() {
 function dirView() {
   const q = st.q.trim();
   const all = liveKids();
-  const kids = q ? all.filter(k => [fullName(k), k.address, ...(k.parents || []).map(p => p.name)].join(' ').includes(q)) : all;
+  const unver = all.filter(k => !k.verified).length;
+  const base = isAdmin() && st.onlyUnverified ? all.filter(k => !k.verified) : all;
+  const kids = q ? base.filter(k => [fullName(k), k.address, ...(k.parents || []).map(p => p.name)].join(' ').includes(q)) : base;
   const pend = st.requests.length;
   const canAdd = isAdmin() || st.dir.settings?.joinMode === 'open';
   return `${titleBlock()}${userBar()}
   <div class="toolbar">
     <input type="search" class="search" placeholder="חיפוש ילד/ה, הורה או רחוב" value="${esc(st.q)}" data-act="search">
     ${isAdmin() ? `<button class="chip-btn ${pend ? 'alert' : ''}" data-act="admin" data-tab="requests">בקשות${pend ? ` <b>${pend}</b>` : ''}</button>
+      <button class="chip-btn ${st.onlyUnverified ? 'on' : ''}" data-act="unverified" title="כרטיסים שאף הורה עוד לא אישר">ממתינים לאישור הורים <b>${unver}</b></button>
       <button class="chip-btn" data-act="admin" data-tab="members">משתמשים</button>
       <button class="chip-btn" data-act="admin" data-tab="roster">רשימת שמות</button>
       <button class="chip-btn" data-act="admin" data-tab="settings">הגדרות</button>
@@ -434,7 +449,7 @@ function row(k) {
   return `<button class="row" data-act="open" data-id="${k.id}">
     ${f.photo ? `<span class="av">${k.photo ? `<img src="${esc(k.photo)}" alt="" loading="lazy">` : esc((k.first || '?')[0])}</span>` : ''}
     <span class="rtext"><b>${esc(fullName(k))}</b>${days !== null && days <= 14 ? `<i class="bd">${days === 0 ? '🎉 היום' : `🎈 ${days}`}</i>` : ''}<small>${esc(sub)}</small></span>
-    ${isAdmin() && !(k.parentEmails || []).length ? `<span class="dot" title="אין הורה מקושר"></span>` : ''}
+    ${!k.verified ? `<span class="dot" title="ממתין לאישור ההורים"></span>` : ''}
     <span class="chev" aria-hidden="true">‹</span>
   </button>`;
 }
@@ -463,6 +478,8 @@ function contactSheet(k) {
     ${f.address && k.address ? `<section class="cgroup"><h3>כתובת</h3><a class="caddr" href="${mapsUrl(k.address, st.dir.city)}" target="_blank" rel="noopener">${I.house}<span>${esc(k.address)}</span><em>פתיחה במפות ›</em></a></section>` : ''}
     ${shots.length ? `<section class="cgroup"><h3>תמונות משנים קודמות</h3><div class="shots">${shots.map(s => `
       <div class="shot"><button data-act="slotview" data-id="${k.id}" data-slot="${s.slot}" aria-label="${esc(s.label)} של ${esc(fullName(k))}"><img src="${esc(k[s.field])}" alt=""></button><span>${esc(s.short)}</span></div>`).join('')}</div></section>` : ''}
+    ${!k.verified && isParentOf(k) ? `<button class="btn wide" data-act="verify" data-id="${k.id}">✓ הפרטים נכונים</button>` : ''}
+    ${!k.verified && !isParentOf(k) ? `<p class="hint pad">הפרטים האלה עוד לא אושרו על ידי ההורים.</p>` : ''}
     ${canEdit(k) ? `<button class="btn ghost wide" data-act="edit" data-id="${k.id}">${I.edit} עריכת הפרטים</button>` : ''}
   `, 'sheet');
   return d;
@@ -473,10 +490,9 @@ function card(k) {
   const days = f.birth ? daysToBirthday(k.birth) : null;
   const bday = days === 0 ? `<span class="bday">🎉 יום הולדת היום!</span>` : days !== null && days <= 14 ? `<span class="bday">🎈 יום הולדת בעוד ${days} ימים</span>` : '';
   const parents = (k.parents || []).filter(p => p.name || p.phone);
-  const noParent = isAdmin() && !(k.parentEmails || []).length;
   return `<article class="card">
     ${canEdit(k) ? `<button class="editbtn" data-act="edit" data-id="${k.id}" aria-label="עריכת ${esc(fullName(k))}">${I.edit}</button>` : ''}
-    ${noParent ? `<span class="flag">אין הורה מקושר</span>` : ''}
+    ${!k.verified ? `<span class="flag">ממתין לאישור ההורים</span>` : ''}
     ${f.photo ? `<button class="photo" data-act="photo" data-id="${k.id}" aria-label="התמונה של ${esc(fullName(k))}">${k.photo ? `<img src="${esc(k.photo)}" alt="" loading="lazy">` : `<span class="initials">${esc((k.first || '?')[0])}</span>`}</button>` : ''}
     <h3>${esc(fullName(k))}</h3>
     ${bday}
@@ -557,13 +573,20 @@ function kidDialog(k) {
 
 function adminDialog(tab) {
   st.adminTab = tab;
-  const d = openDialog(`<div class="tabs">${[['requests', 'בקשות'], ['members', 'משתמשים'], ['roster', 'רשימת שמות'], ['settings', 'הגדרות'], ['trash', 'סל מחזור']]
+  const d = openDialog(`<div class="tabs">${[['requests', 'בקשות'], ['recent', 'הצטרפו לאחרונה'], ['members', 'משתמשים'], ['roster', 'רשימת שמות'], ['settings', 'הגדרות'], ['blocked', 'חסומים'], ['trash', 'סל מחזור']]
     .map(([k, l]) => `<button data-act="tab" data-tab="${k}" class="${k === tab ? 'on' : ''}">${l}</button>`).join('')}</div><div class="tabbody"></div>`, 'admin-dlg');
   fillAdmin(d);
 }
 
 // The invitation the admin sends by hand. Nothing is sent from here: these only build a WhatsApp link and a mailto,
 // and she presses them herself. (No Blaze plan means no automatic sending, by design.)
+// What a linked parent writes when they confirm or change their child's card.
+const verifyPatch = () => ({ verified: true, verifiedAt: new Date().toISOString(), verifiedBy: st.user.email });
+// Remove from the directory, unlink from every card, cancel pending requests and put the address on the block list.
+const blockAddr = email => api.blockEmail(st.dirId, email, {
+  kidIds: st.kids.filter(k => (k.parentEmails || []).includes(email)).map(k => k.id),
+  requestIds: st.requests.filter(r => r.email === email).map(r => r.id),
+}, st.user);
 const inviteText = m => {
   const names = m.kidNames || (m.kids || []).map(id => { const k = st.kids.find(x => x.id === id); return k ? fullName(k) : ''; }).filter(Boolean);
   return `שלום${m.name ? ' ' + m.name : ''}, אישרתי את הצטרפותך לדף הקשר של ${classLabel(st.dir.title)}${names.length ? ` (${names.join(', ')})` : ''}.\nאפשר להיכנס, להשלים את הפרטים ולערוך אותם כאן:\n${dirUrl(st.dirId)}`;
@@ -584,6 +607,7 @@ function fillAdmin(d = $('dialog.admin-dlg')) {
   const body = $('.tabbody', d);
   const kids = liveKids();
   const kidChips = (name, sel = []) => `<div class="chips pick">${kids.map(k => `<label><input type="checkbox" name="${name}" value="${k.id}" ${sel.includes(k.id) ? 'checked' : ''}><span>${esc(fullName(k))}</span></label>`).join('')}</div>`;
+  const joinedTag = m => { const ms = tsMs(m.addedAt); return ` <span class="tag">${m.self ? 'התחבר/ה לבד' : m.role === 'admin' ? 'מנהל/ת' : 'אושר/ה'}${ms ? ' · ' + new Date(ms).toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric' }) : ''}</span>`; };
   const kidsOf = email => kids.filter(k => (k.parentEmails || []).includes(email));
   const t = st.adminTab;
   if (t === 'requests') {
@@ -603,7 +627,7 @@ function fillAdmin(d = $('dialog.admin-dlg')) {
         <label class="inline">תפקיד <select name="role">${['parent', 'viewer', 'admin'].map(x => `<option value="${x}" ${(r.role === x) ? 'selected' : ''}>${ROLE_HE[x]}</option>`).join('')}</select></label>
         <p class="lbl">מקושר/ת לכרטיס של:</p>${kidChips('kid', r.kids || [])}
         ${r.newKid ? `<label class="inline"><input type="checkbox" name="mknew" checked> השם לא נמצא ברשימה. ליצור כרטיס חדש: <b>${esc(r.newKid.first)} ${esc(r.newKid.last)}</b></label>` : ''}
-        <div class="dlg-actions"><button class="btn">אישור</button><button type="button" class="btn ghost danger" data-act="reject" data-id="${esc(r.id)}">דחייה</button></div>
+        <div class="dlg-actions"><button class="btn">אישור</button><button type="button" class="btn ghost danger" data-act="reject" data-id="${esc(r.id)}">דחייה</button><button type="button" class="link danger" data-act="rejectblock" data-id="${esc(r.id)}">דחייה וחסימה</button></div>
       </form>`; }).join('') : (done ? '' : `<p class="muted">אין בקשות ממתינות 🎉</p>`));
   } else if (t === 'members') {
     const ms = [...st.members].sort((a, b) => (a.role > b.role ? 1 : -1) || (a.name || '').localeCompare(b.name || '', 'he'));
@@ -616,13 +640,25 @@ function fillAdmin(d = $('dialog.admin-dlg')) {
         <button class="btn">הוספה</button></div>
       </form>
       <ul class="members">${ms.map(m => `<li>
-        <div class="who"><b>${esc(m.name || '')}</b> <span dir="ltr">${esc(m.email)}</span></div>
+        <div class="who"><b>${esc(m.name || '')}</b> <span dir="ltr">${esc(m.email)}</span>${joinedTag(m)}</div>
         <select data-act="setrole" data-email="${esc(m.email)}">${['parent', 'viewer', 'admin'].map(x => `<option value="${x}" ${m.role === x ? 'selected' : ''}>${ROLE_HE[x]}</option>`).join('')}</select>
         <div class="linked">${kidsOf(m.email).map(k => `<span class="tag">${esc(fullName(k))}<button data-act="unlink" data-email="${esc(m.email)}" data-id="${k.id}" aria-label="ניתוק">×</button></span>`).join('')}
           <select data-act="link" data-email="${esc(m.email)}"><option value="">+ קישור לילד/ה</option>${kids.filter(k => !kidsOf(m.email).includes(k)).map(k => `<option value="${k.id}">${esc(fullName(k))}</option>`).join('')}</select></div>
         ${m.email === st.user.email ? '' : `<details class="inv"><summary>הודעת כניסה</summary>${notifyBtns(m)}</details>`}
-        ${m.email === st.user.email ? '' : `<button class="link danger" data-act="rmmember" data-email="${esc(m.email)}">הסרה</button>`}
+        ${m.email === st.user.email ? '' : `<span class="mact"><button class="link danger" data-act="rmmember" data-email="${esc(m.email)}">הסרה</button> <button class="link danger" data-act="block" data-email="${esc(m.email)}">חסימה</button></span>`}
       </li>`).join('')}</ul>`;
+  } else if (t === 'recent') {
+    const recent = [...st.members].filter(m => m.email !== st.user.email).sort((a, b) => tsMs(b.addedAt) - tsMs(a.addedAt)).slice(0, 15);
+    body.innerHTML = `<p class="hint">מי נכנס לאחרונה ואיך. אם משהו נראה לא נכון: ניתוק מהילד/ה, הסרה, או חסימה של הכתובת.</p>
+      <ul class="members">${recent.map(m => `<li>
+        <div class="who"><b>${esc(m.name || '')}</b> <span dir="ltr">${esc(m.email)}</span>${joinedTag(m)}</div>
+        <div class="linked">${kidsOf(m.email).map(k => `<span class="tag">${esc(fullName(k))}<button data-act="unlink" data-email="${esc(m.email)}" data-id="${k.id}" aria-label="ניתוק">×</button></span>`).join('') || '<span class="muted">לא מקושר/ת לילד/ה</span>'}</div>
+        <span class="mact"><button class="link danger" data-act="rmmember" data-email="${esc(m.email)}">הסרה</button> <button class="link danger" data-act="block" data-email="${esc(m.email)}">חסימה</button></span>
+      </li>`).join('') || '<li class="muted">עוד אין משתמשים.</li>'}</ul>`;
+  } else if (t === 'blocked') {
+    body.innerHTML = `<p class="hint">כתובת חסומה לא יכולה להצטרף, לשלוח בקשה או לחפש ילד/ה בדף הזה. החשבון עצמו (ב-Google או בסיסמה) נשאר קיים, כי מחיקה שלו דורשת שרת ותשלום, אבל בלי חברות בדף אין לו שום גישה.</p>
+      <form class="addmember" data-form="blockemail"><div class="row"><input type="email" name="email" required placeholder="מייל לחסימה" dir="ltr"><button class="btn">חסימה</button></div></form>
+      <ul class="members">${st.blockedList.map(b => `<li><div class="who"><span dir="ltr">${esc(b.email)}</span></div><button class="link" data-act="unblock" data-email="${esc(b.email)}">ביטול חסימה</button></li>`).join('') || '<li class="muted">אין כתובות חסומות.</li>'}</ul>`;
   } else if (t === 'roster') {
     const unclaimed = kids.filter(k => !(k.parentEmails || []).length);
     body.innerHTML = `
@@ -714,6 +750,21 @@ const onAction = guard(async el => {
   const a = el.dataset.act, id = el.dataset.id;
   if (a === 'close') el.closest('dialog').close();
   else if (a === 'google') await api.signInGoogle();
+  else if (a === 'unverified') { st.onlyUnverified = !st.onlyUnverified; render(); }
+  else if (a === 'verify') {
+    await api.saveKid(st.dirId, id, verifyPatch(), st.user); el.closest('dialog').close(); toast('תודה, הפרטים אושרו ✓');
+  }
+  else if (a === 'block') {
+    const email = el.dataset.email;
+    if (!confirm(`לחסום את ${email}? המשתמש/ת יוסר/ת מהדף ולא יוכל/תוכל להצטרף שוב.`)) return;
+    await blockAddr(email); toast('נחסם/ה'); fillAdmin();
+  }
+  else if (a === 'unblock') { await api.unblockEmail(st.dirId, el.dataset.email); fillAdmin(); }
+  else if (a === 'rejectblock') {
+    const r = st.requests.find(x => x.id === id);
+    if (!confirm(`לדחות את הבקשה של ${r.name || r.email} ולחסום את הכתובת?`)) return;
+    await blockAddr(r.email); toast('נדחה ונחסם'); fillAdmin();
+  }
   else if (a === 'authmode') { st.authMode = el.dataset.mode; render(); }
   else if (a === 'resetpw') {
     const addr = ($('[data-form=pwauth] [name=email]')?.value || '').trim();
@@ -890,6 +941,9 @@ document.addEventListener('submit', e => {
       if (f.elements.bookName && !data.bookName) data.bookName = `${data.first} ${data.last}`.trim();
       if (isAdmin() && f.elements.parentEmails) data.parentEmails = v('parentEmails').split(/[,\s]+/).map(s => s.toLowerCase()).filter(Boolean);
       let kidId = f.dataset.id;
+      // A linked parent saving the card confirms it. An admin editing someone else's card does not.
+      if (kidId && isParentOf(st.kids.find(x => x.id === kidId) || {})) Object.assign(data, verifyPatch());
+      if (!kidId && !isAdmin()) Object.assign(data, verifyPatch());
       if (kidId) {
         await api.saveKid(st.dirId, kidId, data, st.user);
         // An email taken off the card must also leave that member's own list, or they would keep reading the class.
@@ -921,6 +975,10 @@ document.addEventListener('submit', e => {
         kidNames: [...kids.map(id => { const k = st.kids.find(x => x.id === id); return k ? fullName(k) : ''; }), mk ? `${r.newKid.first} ${r.newKid.last}`.trim() : ''].filter(Boolean) });
       toast(`${r.name || r.email} אושר/ה ✓`);
       fillAdmin();
+    } else if (kind === 'blockemail') {
+      const email = v('email').toLowerCase();
+      if (!confirm(`לחסום את ${email}?`)) return;
+      await blockAddr(email); f.reset(); toast('נחסם/ה'); fillAdmin();
     } else if (kind === 'addmember') {
       const email = v('email').toLowerCase();
       await api.setMember(st.dirId, email, { role: f.role.value, name: '' }, st.user);

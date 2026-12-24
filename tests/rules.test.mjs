@@ -134,6 +134,41 @@ await t('a viewer cannot create cards even in open mode', async () => {
 });
 await t('a request needs an existing directory', () => assertFails(setDoc(doc(who('two@x.com'), 'dirs', 'nope', 'requests', 'uid-two@x.com'), { uid: 'uid-two@x.com', email: 'two@x.com', name: '', photo: '', role: 'parent', kids: [], at: new Date() })));
 
+// ---- blocking and verification (24.12.2026, second round) ----
+await t('a blocked address cannot link itself', async () => {
+  await env.withSecurityRulesDisabled(c => setDoc(doc(c.firestore(), ...path('blocked', 'new@x.com')), { email: 'new@x.com' }));
+  await assertFails(claim(who('new@x.com'), 'new@x.com', 'k2'));
+});
+await t('a blocked address cannot look names up or file a request', async () => {
+  await env.withSecurityRulesDisabled(c => setDoc(doc(c.firestore(), ...path('blocked', 'two@x.com')), { email: 'two@x.com' }));
+  await assertFails(getDoc(doc(who('two@x.com'), ...path('lookup', 'abc'))));
+  await assertFails(req(who('two@x.com'), 'uid-two@x.com'));
+});
+await t('a parent cannot write the block list; the blocked person can read only their own entry', async () => {
+  await assertFails(setDoc(doc(who('p1@x.com'), ...path('blocked', 'x@x.com')), { email: 'x@x.com' }));
+  await env.withSecurityRulesDisabled(c => setDoc(doc(c.firestore(), ...path('blocked', 'two@x.com')), { email: 'two@x.com' }));
+  await assertSucceeds(getDoc(doc(who('two@x.com'), ...path('blocked', 'two@x.com'))));
+  await assertFails(getDoc(doc(who('two@x.com'), ...path('blocked', 'other@x.com'))));
+});
+await t('admin blocks: removes member, unlinks card, records the block, in one batch', async () => {
+  const db = who('admin@x.com'); const b = writeBatch(db);
+  b.set(doc(db, ...path('blocked', 'p1@x.com')), { email: 'p1@x.com' });
+  b.delete(doc(db, ...path('members', 'p1@x.com')));
+  b.update(doc(db, ...path('kids', 'k1')), { parentEmails: [], noSelfClaim: true });
+  await assertSucceeds(b.commit());
+});
+await t('linked parent verifies their own card as themself', () => assertSucceeds(updateDoc(doc(who('p1@x.com'), ...path('kids', 'k1')), { verified: true, verifiedAt: 'x', verifiedBy: 'p1@x.com', updatedBy: 'p1@x.com' })));
+await t('a parent cannot sign verification as someone else', () => assertFails(updateDoc(doc(who('p1@x.com'), ...path('kids', 'k1')), { verified: true, verifiedBy: 'admin@x.com' })));
+await t('a parent cannot verify another child\'s card', () => assertFails(updateDoc(doc(who('p1@x.com'), ...path('kids', 'k2')), { verified: true, verifiedBy: 'p1@x.com' })));
+await t('self-link may set verification as the claimer, not as someone else', async () => {
+  const mk = by => { const db = who('new@x.com'); const b = writeBatch(db);
+    b.update(doc(db, ...path('kids', 'k2')), { parentEmails: ['new@x.com'], verified: true, verifiedBy: by });
+    b.set(doc(db, ...path('members', 'new@x.com')), { email: 'new@x.com', name: '', role: 'parent', kids: ['k2'], addedBy: 'new@x.com', self: true });
+    return b.commit(); };
+  await assertFails(mk('admin@x.com'));
+  await assertSucceeds(mk('new@x.com'));
+});
+
 console.log(`\n${n} passed, ${bad} failed`);
 await env.cleanup();
 process.exit(bad ? 1 : 0);

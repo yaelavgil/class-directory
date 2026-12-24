@@ -37,7 +37,10 @@ export async function buildLookup(dirId, kids) {
     if (!k.first && !k.last) continue;
     const key = await kidKey(dirId, k);
     if (!map.has(key)) map.set(key, []);
-    map.get(key).push({ id: k.id, label: `${k.first || ''} ${k.last || ''}`.trim() });
+    // Parent names are shown on the confirm screen (nothing else from the card is): they help a real parent tell
+    // two same-named children apart, and mean little to someone only guessing names.
+    const parents = (k.parents || []).map(p => (p.name || '').trim()).filter(Boolean).slice(0, 3);
+    map.get(key).push({ id: k.id, label: `${k.first || ''} ${k.last || ''}`.trim(), parents });
   }
   for (const list of map.values()) list.sort((a, b) => a.id.localeCompare(b.id));
   return map;

@@ -115,6 +115,24 @@ export const api = {
     b.update(doc(db, 'dirs', id, 'members', addr), { kids: op(...kidIds) });
     await b.commit();
   },
+  // ---------- blocking ----------
+  // A blocked email cannot link itself, file a request or look names up again (the rules check dirs/{d}/blocked/{email}).
+  // The Auth account itself cannot be deleted from here (that needs the Admin SDK and a server, i.e. Blaze), but with no
+  // membership and no way back in it has no access at all.
+  async isBlocked(id, addr) {
+    try { return (await getDoc(doc(db, 'dirs', id, 'blocked', addr))).exists(); } catch { return false; }
+  },
+  watchBlocked(id, cb) { return watch(collection(db, 'dirs', id, 'blocked'), cb, s => s ? snapList(s) : []); },
+  async blockEmail(id, addr, { kidIds = [], requestIds = [] } = {}, me) {
+    addr = addr.toLowerCase();
+    const b = writeBatch(db);
+    b.set(doc(db, 'dirs', id, 'blocked', addr), { email: addr, at: serverTimestamp(), by: me.email });
+    b.delete(doc(db, 'dirs', id, 'members', addr));
+    for (const k of kidIds) b.update(doc(db, 'dirs', id, 'kids', k), { parentEmails: arrayRemove(addr), noSelfClaim: true });
+    for (const r of requestIds) b.delete(doc(db, 'dirs', id, 'requests', r));
+    await b.commit();
+  },
+  unblockEmail(id, addr) { return deleteDoc(doc(db, 'dirs', id, 'blocked', addr)); },
   async removeMember(id, addr, kidIds) {
     const b = writeBatch(db);
     b.delete(doc(db, 'dirs', id, 'members', addr));
@@ -149,7 +167,8 @@ export const api = {
   // Self-service link: the first parent of a card with no parent yet. The rules accept it only as this exact pair of writes.
   async claimKid(id, kidId, me, hasMember) {
     const b = writeBatch(db);
-    b.update(doc(db, 'dirs', id, 'kids', kidId), { parentEmails: [me.email] });
+    // Confirming "this is my child" also counts as verifying the card (verified/verifiedBy are checked by the rules).
+    b.update(doc(db, 'dirs', id, 'kids', kidId), { parentEmails: [me.email], verified: true, verifiedAt: new Date().toISOString(), verifiedBy: me.email });
     const mref = doc(db, 'dirs', id, 'members', me.email);
     if (hasMember) b.update(mref, { kids: arrayUnion(kidId) });
     else b.set(mref, { email: me.email, name: me.name || '', role: 'parent', kids: [kidId], addedAt: serverTimestamp(), addedBy: me.email, self: true });
