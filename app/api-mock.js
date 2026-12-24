@@ -1,6 +1,7 @@
 // In-memory backend for local preview (?demo). Same interface as api-firebase.js.
 // A persona switcher picks who is "signed in", so every role can be tried without real accounts.
 import { PHOTO_SLOTS, slotField } from './slots.js';
+import { typedKeys, buildLookup } from './names.js';
 
 const subs = new Set();
 const fire = () => subs.forEach(f => f());
@@ -13,44 +14,48 @@ export const PERSONAS = [
   { key: 'admin', label: 'מנהלת', user: { uid: 'u-admin', email: 'admin@example.com', name: 'מנהלת לדוגמה', photo: '' } },
   { key: 'parent', label: 'הורה (כרטיס אחד)', user: { uid: 'u-par', email: 'parent@example.com', name: 'הורה לדוגמה', photo: '' } },
   { key: 'viewer', label: 'ילד/ה (צפייה)', user: { uid: 'u-kid', email: 'kid@example.com', name: 'ילד/ה לדוגמה', photo: '' } },
-  { key: 'new', label: 'הורה חדש/ה', user: { uid: 'u-new', email: 'new@example.com', name: 'הורה חדש/ה', photo: '' } },
+  { key: 'new', label: 'הורה חדש/ה (גוגל)', user: { uid: 'u-new', email: 'new@example.com', name: 'הורה חדש/ה', photo: '', verified: true } },
+  { key: 'second', label: 'הורה שני/ה (חשבון אחר)', user: { uid: 'u-second', email: 'second@example.com', name: 'הורה שני/ה', photo: '', verified: true } },
+  { key: 'unverified', label: 'נרשם/ה בסיסמה (לא אימת מייל)', user: { uid: 'u-unv', email: 'unverified@example.com', name: '', photo: '', verified: false } },
 ];
+for (const p of PERSONAS) if (p.user && p.user.verified === undefined) p.user.verified = true;
 
-const S = { user: null, dirs: {}, members: {}, kids: {}, requests: {}, roster: {}, photos: {}, assets: {} };
+const S = { user: null, dirs: {}, members: {}, kids: {}, requests: {}, lookup: {}, photos: {}, assets: {} };
 
 // id: the directory the page asks for, so ?demo works on a class page and not only at the root.
 export async function seedMock(id = 'd3-2026') {
   // The real roster (seed.local.json) is never published, so the demo falls back to fictional names
   // — which is what the published ?demo link runs on.
   const load = u => fetch(new URL(u, import.meta.url)).then(r => r.ok ? r.json() : Promise.reject()).catch(() => null);
-  const kids = (await load('../seed.local.json')) || (await load('./demo-seed.json')) || [];
+  // ?fiction forces the fictional roster even where a local seed exists (used for screenshots and tests).
+  const fiction = new URLSearchParams(location.search).has('fiction');
+  const kids = (!fiction && await load('../seed.local.json')) || (await load('./demo-seed.json')) || [];
   const d = id;
   S.dirs[d] = { id: d, title: 'כיתה ד3', year: '2026-2027', school: 'בית ספר שדות', city: 'בת חפר', color: 'sky', doodles: true,
-    settings: { joinMode: 'roster', fields: { birth: true, address: true, kidPhone: true, photo: true, memories: true, bookName: true, gender: true } },
+    settings: { joinMode: 'roster', claimMode: 'self', fields: { birth: true, address: true, kidPhone: true, photo: true, memories: true, bookName: true, gender: true } },
     createdBy: 'admin@example.com' };
   S.kids[d] = {};
   for (const k of kids) S.kids[d][k.id] = { ...k };
   const ids = kids.map(k => k.id);
   if (ids[2]) S.kids[d][ids[2]].parentEmails = ['parent@example.com'];
   if (ids[0]) S.kids[d][ids[0]].parentEmails = ['admin@example.com'];
+  if (ids[3]) S.kids[d][ids[3]].parentEmails = ['kid@example.com'];
   S.members[d] = {
     'admin@example.com': { email: 'admin@example.com', name: 'מנהלת לדוגמה', role: 'admin', kids: ids.slice(0, 1) },
     'parent@example.com': { email: 'parent@example.com', name: 'הורה לדוגמה', role: 'parent', kids: ids.slice(2, 3) },
-    'kid@example.com': { email: 'kid@example.com', name: 'ילד/ה לדוגמה', role: 'viewer', kids: [] },
+    'kid@example.com': { email: 'kid@example.com', name: 'ילד/ה לדוגמה', role: 'viewer', kids: ids.slice(3, 4) },
   };
   S.requests[d] = {
-    'u-x1': { id: 'u-x1', uid: 'u-x1', email: 'req1@example.com', name: 'בקשה לדוגמה', role: 'parent', kids: ids.slice(1, 2), note: 'הורה של הילד/ה השני ברשימה (לדוגמה)' },
+    'u-x1': { id: 'u-x1', uid: 'u-x1', email: 'req1@example.com', name: 'בקשה לדוגמה', role: 'parent', kids: ids.slice(1, 2), note: 'הורה של הילד/ה השני ברשימה (לדוגמה)', phone: '0501234567' },
     'u-x2': { id: 'u-x2', uid: 'u-x2', email: 'req2@example.com', name: 'בקשה נוספת', role: 'parent', kids: [], newKid: { first: 'נטע', last: 'כהן' }, note: 'הצטרפה השנה' },
   };
-  S.roster[d] = kids.map(k => ({ id: k.id, label: `${k.first} ${k.last}` }));
+  S.lookup[d] = await buildLookup(d, kids);
 }
 
 let userCb = null;
-export function setPersona(key) {
-  S.user = PERSONAS.find(p => p.key === key)?.user || null;
-  userCb?.(S.user && { ...S.user });
-  fire();
-}
+function setUser(u) { S.user = u; userCb?.(S.user && { ...S.user }); fire(); }
+export function setPersona(key) { setUser(PERSONAS.find(p => p.key === key)?.user || null); }
+const authErr = code => Object.assign(new Error(code), { code });
 
 const me = () => S.user?.email;
 
@@ -58,6 +63,20 @@ export const api = {
   mode: 'mock',
   onUser(cb) { userCb = cb; queueMicrotask(() => cb(S.user && { ...S.user })); return () => { userCb = null; }; },
   async signInGoogle() { setPersona('new'); },
+  async signUpPassword(addr, pass) {
+    if (pass.length < 6) throw authErr('auth/weak-password');
+    if (PERSONAS.some(p => p.user?.email === addr.toLowerCase())) throw authErr('auth/email-already-in-use');
+    setUser({ uid: 'u-pw', email: addr.toLowerCase(), name: '', photo: '', verified: false });
+  },
+  async signInPassword(addr, pass) {
+    const p = PERSONAS.find(x => x.user?.email === addr.toLowerCase());
+    if (!p || pass.length < 6) throw authErr('auth/invalid-credential');
+    setUser(p.user);
+  },
+  async resetPassword() {},
+  async resendVerification() {},
+  // The demo has no mailbox: "I verified" simply flips the flag.
+  async refreshUser() { if (S.user && !S.user.verified) setUser({ ...S.user, verified: true }); },
   async sendEmailLink() {},
   async completeEmailLink() { return false; },
   async signOut() { setPersona('out'); },
@@ -72,7 +91,7 @@ export const api = {
   async createDir(id, data, u) {
     S.dirs[id] = { id, ...clone(data), createdBy: u.email };
     S.members[id] = { [u.email]: { email: u.email, name: u.name, role: 'admin', kids: [] } };
-    S.kids[id] = {}; S.requests[id] = {}; S.roster[id] = [];
+    S.kids[id] = {}; S.requests[id] = {}; S.lookup[id] = new Map();
     fire();
   },
   async updateDir(id, patch) { Object.assign(S.dirs[id], clone(patch)); fire(); },
@@ -84,11 +103,13 @@ export const api = {
     S.members[id][addr] = { email: addr, kids: [], ...(S.members[id][addr] || {}), ...clone(data) };
     fire();
   },
+  async setRole(id, addr, role) { S.members[id][addr].role = role; fire(); },
   async linkParent(id, addr, kidIds, linked) {
     for (const k of kidIds) {
       const pe = new Set(S.kids[id][k].parentEmails || []);
       linked ? pe.add(addr) : pe.delete(addr);
       S.kids[id][k].parentEmails = [...pe];
+      if (!linked) S.kids[id][k].noSelfClaim = true;   // same as the real backend: an unlinked card is not self-claimable again
     }
     const m = S.members[id][addr];
     if (m) { const ks = new Set(m.kids || []); kidIds.forEach(k => linked ? ks.add(k) : ks.delete(k)); m.kids = [...ks]; }
@@ -96,12 +117,38 @@ export const api = {
   },
   async removeMember(id, addr, kidIds) {
     delete S.members[id][addr];
-    for (const k of kidIds) S.kids[id][k].parentEmails = (S.kids[id][k].parentEmails || []).filter(e => e !== addr);
+    for (const k of kidIds) { S.kids[id][k].parentEmails = (S.kids[id][k].parentEmails || []).filter(e => e !== addr); S.kids[id][k].noSelfClaim = true; }
     fire();
   },
 
-  async getRoster(id) { return clone(S.roster[id] || []); },
-  async setRoster(id, names) { S.roster[id] = clone(names); },
+  async findKids(id, first, last) {
+    const out = [];
+    for (const key of await typedKeys(id, first, last)) for (const k of S.lookup[id]?.get(key) || []) if (!out.some(o => o.id === k.id)) out.push(clone(k));
+    return out;
+  },
+  async syncLookup(id, map) { S.lookup[id] = map; return 0; },
+  // Same rule as firestore.rules: only a card with no parent yet can be claimed; anything else is permission-denied.
+  async claimKid(id, kidId, u, hasMember) {
+    const k = S.kids[id][kidId], cm = S.dirs[id].settings?.claimMode || 'self';
+    if (!k || k.deleted || k.noSelfClaim || (k.parentEmails || []).length || cm !== 'self') throw authErr('permission-denied');
+    const m = S.members[id][u.email];
+    if (m && (m.role !== 'parent' || (m.kids || []).length)) throw authErr('permission-denied');   // self-link is for one child, by a parent
+    k.parentEmails = [u.email];
+    if (m) m.kids = [...(m.kids || []), kidId];
+    else S.members[id][u.email] = { email: u.email, name: u.name || '', role: 'parent', kids: [kidId], self: true };
+    fire();
+  },
+  async reconcileMembers(id, members, kids) {
+    let n = 0;
+    for (const m of members) {
+      const mm = S.members[id][m.email];
+      const have = [...(mm?.kids || [])];
+      const want = [...new Set([...have, ...kids.filter(k => (k.parentEmails || []).includes(m.email)).map(k => k.id)])];
+      if (mm && want.length !== have.length) { mm.kids = want; n++; }
+    }
+    if (n) fire();
+    return n;
+  },
   async requestJoin(id, u, req) { S.requests[id][u.uid] = { id: u.uid, uid: u.uid, email: u.email, name: u.name, ...clone(req) }; fire(); },
   watchMyRequest(id, u, cb) { return sub(() => cb(S.requests[id]?.[u.uid] ? clone(S.requests[id][u.uid]) : null)); },
   async cancelRequest(id, u) { delete S.requests[id][u.uid]; fire(); },
@@ -109,14 +156,22 @@ export const api = {
   async approve(id, req, { role, kids, newKidId, newKid }) {
     const linked = [...kids];
     if (newKid) { S.kids[id][newKidId] = { id: newKidId, ...clone(newKid), parentEmails: [req.email] }; linked.push(newKidId); }
-    S.members[id][req.email] = { email: req.email, name: req.name, role, kids: linked };
+    const prev = S.members[id][req.email];
+    S.members[id][req.email] = { ...(prev || {}), email: req.email, name: req.name, role, kids: [...new Set([...(prev?.kids || []), ...linked])], ...(req.phone ? { phone: req.phone } : {}) };
     for (const k of kids) S.kids[id][k].parentEmails = [...new Set([...(S.kids[id][k].parentEmails || []), req.email])];
     delete S.requests[id][req.id];
     fire();
   },
   async reject(id, req) { delete S.requests[id][req.id]; fire(); },
 
-  watchKids(id, cb) { return sub(() => cb(Object.entries(S.kids[id] || {}).map(([k, v]) => ({ ...clone(v), id: k })))); },
+  // Mirrors the rules: only an admin, or a member linked to at least one child, can read the cards.
+  watchKids(id, cb) {
+    return sub(() => {
+      const m = S.members[id]?.[me()];
+      const linked = m && (m.role === 'admin' || (m.kids || []).length);
+      cb(linked ? Object.entries(S.kids[id] || {}).map(([k, v]) => ({ ...clone(v), id: k })) : []);
+    });
+  },
   newKidId() { return 'k' + (++seq); },
   async createKid(id, kidId, data) { S.kids[id][kidId] = { ...clone(data), id: kidId }; fire(); },
   async saveKid(id, kidId, patch, u) { Object.assign(S.kids[id][kidId], clone(patch), { updatedBy: u.email }); fire(); },

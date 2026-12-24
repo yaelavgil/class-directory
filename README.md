@@ -4,13 +4,19 @@ Contact pages for school classes: kids, parents, phones (call / WhatsApp), addre
 Live: https://yaelavgil.github.io/class-directory/
 
 - **No data in this repo.** Everything lives in Firestore (`class-directory-20a3b`, me-west1) behind `firestore.rules`.
-- Sign-in: Google or email link. Admins approve every member; parents are linked to their kids and edit only them.
+- Sign-in: Google, email + password (the address must be verified), or an email link.
+- First sign-in: the parent types the child's name, sees the match and confirms. The first parent of a card is linked at once
+  (`claimKid`); a second parent, a child, or a name that is not found becomes a request that an admin approves, and the admin
+  then sends the invitation by hand (WhatsApp / email buttons — no automatic sending, because there is no Blaze plan).
+- Only admins and members tied to a child (`members/{me}.kids` not empty) can read the cards. Parents edit only their own child.
+- The class list is never shown before linking: names are looked up through a hashed index (`dirs/{d}/lookup`, built by `app/names.js`).
 - One folder per directory (`d3-2026/`) so each class has its own link, tab title, favicon and WhatsApp preview.
   Add the directory to `dirs.json`, run `python3 build.py <id>`, commit, push.
-- `?demo` on any page runs an offline demo with a persona switcher, on `app/demo-seed.json` (fictional).
+- `?demo` on any page runs an offline demo with a persona switcher, on `app/demo-seed.json` (fictional). `?demo&fiction` forces the fictional roster even when a local `seed.local.json` exists.
 
 ```
-app/            shared app (app.js, api-firebase.js, api-mock.js, photo.js, text.js, slots.js, style.css, config.js)
+app/            shared app (app.js, api-firebase.js, api-mock.js, names.js, photo.js, text.js, slots.js, style.css, config.js)
+tests/          rules.test.mjs — Firebase-emulator scenarios for firestore.rules (see header for how to run)
 app/demo-seed.json  fictional roster the published ?demo runs on
 templates/      page / og image / icon templates used by build.py
 <dir-id>/       generated per-directory page + og.jpg + icons

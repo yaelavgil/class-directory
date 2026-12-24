@@ -3,6 +3,7 @@ import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/fireba
 import {
   getAuth, onAuthStateChanged, GoogleAuthProvider, signInWithPopup, signOut as fbSignOut,
   sendSignInLinkToEmail, isSignInWithEmailLink, signInWithEmailLink,
+  createUserWithEmailAndPassword, signInWithEmailAndPassword, sendEmailVerification, sendPasswordResetEmail, reload,
 } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import {
   getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, collection, collectionGroup, query, where,
@@ -10,6 +11,7 @@ import {
 } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 import { FIREBASE_CONFIG } from './config.js';
 import { PHOTO_SLOTS, slotField } from './slots.js';
+import { typedKeys } from './names.js';
 
 const app = initializeApp(FIREBASE_CONFIG);
 const auth = getAuth(app);
@@ -17,7 +19,8 @@ const db = getFirestore(app);
 const EMAIL_KEY = 'cd.emailForSignIn';
 
 const email = () => (auth.currentUser?.email || '').toLowerCase();
-const userOut = u => u && { uid: u.uid, email: u.email.toLowerCase(), name: u.displayName || '', photo: u.photoURL || '' };
+const userOut = u => u && { uid: u.uid, email: u.email.toLowerCase(), name: u.displayName || '', photo: u.photoURL || '', verified: !!u.emailVerified };
+let userCb = null;
 const snapList = s => s.docs.map(d => ({ id: d.id, ...d.data() }));
 const watch = (ref, cb, map) => onSnapshot(ref, s => cb(map(s)), err => { console.warn(err); cb(map(null)); });
 
@@ -25,8 +28,24 @@ export const api = {
   mode: 'firebase',
 
   // ---------- auth ----------
-  onUser(cb) { return onAuthStateChanged(auth, u => cb(userOut(u))); },
+  onUser(cb) { userCb = cb; return onAuthStateChanged(auth, u => cb(userOut(u))); },
   signInGoogle() { return signInWithPopup(auth, new GoogleAuthProvider()); },
+  // Email + password. A new account must verify its address before the rules let it in (email_verified).
+  async signUpPassword(addr, pass, name) {
+    const cred = await createUserWithEmailAndPassword(auth, addr, pass);
+    await sendEmailVerification(cred.user, { url: location.href.split('#')[0] });
+    return cred;
+  },
+  signInPassword(addr, pass) { return signInWithEmailAndPassword(auth, addr, pass); },
+  resetPassword(addr) { return sendPasswordResetEmail(auth, addr, { url: location.href.split('#')[0] }); },
+  resendVerification() { return sendEmailVerification(auth.currentUser, { url: location.href.split('#')[0] }); },
+  // Verification happens in the mailbox, so the signed-in session has to be told. Reload, take a fresh token, re-announce.
+  async refreshUser() {
+    if (!auth.currentUser) return;
+    await reload(auth.currentUser);
+    await auth.currentUser.getIdToken(true);
+    userCb?.(userOut(auth.currentUser));
+  },
   async sendEmailLink(addr) {
     await sendSignInLinkToEmail(auth, addr, { url: location.href.split('#')[0], handleCodeInApp: true });
     try { localStorage.setItem(EMAIL_KEY, addr); } catch {}
@@ -73,7 +92,6 @@ export const api = {
     const b = writeBatch(db);
     b.set(doc(db, 'dirs', id), { ...data, createdBy: me.email, createdAt: serverTimestamp() });
     b.set(doc(db, 'dirs', id, 'members', me.email), { email: me.email, name: me.name, role: 'admin', kids: [], addedAt: serverTimestamp(), addedBy: me.email });
-    b.set(doc(db, 'dirs', id, 'public', 'roster'), { names: [] });
     await b.commit();
   },
   updateDir(id, patch) { return updateDoc(doc(db, 'dirs', id), patch); },
@@ -84,28 +102,76 @@ export const api = {
   async setMember(id, addr, data, me) {
     addr = addr.toLowerCase();
     const b = writeBatch(db);
-    b.set(doc(db, 'dirs', id, 'members', addr), { email: addr, kids: [], addedAt: serverTimestamp(), addedBy: me.email, ...data }, { merge: true });
+    // No default `kids` here: with merge an array is replaced, so re-adding a member would wipe their children.
+    b.set(doc(db, 'dirs', id, 'members', addr), { email: addr, addedAt: serverTimestamp(), addedBy: me.email, ...data }, { merge: true });
     await b.commit();
   },
+  setRole(id, addr, role) { return updateDoc(doc(db, 'dirs', id, 'members', addr), { role }); },
   async linkParent(id, addr, kidIds, linked) {
     const b = writeBatch(db);
     const op = linked ? arrayUnion : arrayRemove;
-    for (const k of kidIds) b.update(doc(db, 'dirs', id, 'kids', k), { parentEmails: op(addr) });
+    // Unlinking marks the card noSelfClaim, so the removed person cannot link themself back through the self-service step.
+    for (const k of kidIds) b.update(doc(db, 'dirs', id, 'kids', k), linked ? { parentEmails: op(addr) } : { parentEmails: op(addr), noSelfClaim: true });
     b.update(doc(db, 'dirs', id, 'members', addr), { kids: op(...kidIds) });
     await b.commit();
   },
   async removeMember(id, addr, kidIds) {
     const b = writeBatch(db);
     b.delete(doc(db, 'dirs', id, 'members', addr));
-    for (const k of kidIds) b.update(doc(db, 'dirs', id, 'kids', k), { parentEmails: arrayRemove(addr) });
+    for (const k of kidIds) b.update(doc(db, 'dirs', id, 'kids', k), { parentEmails: arrayRemove(addr), noSelfClaim: true });
     await b.commit();
   },
 
-  // ---------- join requests ----------
-  async getRoster(id) {
-    try { return (await getDoc(doc(db, 'dirs', id, 'public', 'roster'))).data()?.names || []; } catch { return []; }
+  // ---------- finding a child by name ----------
+  // Exact-name lookup only (dirs/{d}/lookup/{key}). The class list itself is not readable before a parent is linked.
+  async findKids(id, first, last) {
+    const out = [];
+    for (const key of await typedKeys(id, first, last)) {
+      try {
+        const s = await getDoc(doc(db, 'dirs', id, 'lookup', key));
+        for (const k of s.data()?.kids || []) if (!out.some(o => o.id === k.id)) out.push(k);
+      } catch (err) { console.warn(err); }
+    }
+    return out;
   },
-  setRoster(id, names) { return setDoc(doc(db, 'dirs', id, 'public', 'roster'), { names }); },
+  // Admin: keep the lookup in step with the cards. map: key -> [{id,label}].
+  async syncLookup(id, map) {
+    const have = await getDocs(collection(db, 'dirs', id, 'lookup'));
+    const ops = [];
+    for (const [key, kids] of map) {
+      const cur = have.docs.find(d => d.id === key)?.data()?.kids;
+      if (JSON.stringify(cur) !== JSON.stringify(kids)) ops.push(b => b.set(doc(db, 'dirs', id, 'lookup', key), { kids }));
+    }
+    for (const d of have.docs) if (!map.has(d.id)) ops.push(b => b.delete(d.ref));
+    for (let i = 0; i < ops.length; i += 400) { const b = writeBatch(db); ops.slice(i, i + 400).forEach(f => f(b)); await b.commit(); }
+    return ops.length;
+  },
+  // Self-service link: the first parent of a card with no parent yet. The rules accept it only as this exact pair of writes.
+  async claimKid(id, kidId, me, hasMember) {
+    const b = writeBatch(db);
+    b.update(doc(db, 'dirs', id, 'kids', kidId), { parentEmails: [me.email] });
+    const mref = doc(db, 'dirs', id, 'members', me.email);
+    if (hasMember) b.update(mref, { kids: arrayUnion(kidId) });
+    else b.set(mref, { email: me.email, name: me.name || '', role: 'parent', kids: [kidId], addedAt: serverTimestamp(), addedBy: me.email, self: true });
+    await b.commit();
+  },
+  // Admin housekeeping: the member's own `kids` list is what opens the class page to them, so it must match the cards.
+  async reconcileMembers(id, members, kids) {
+    const ops = [];
+    for (const m of members) {
+      // Additive only: a card that lists this parent must be on their list. Removals go through linkParent(…, false).
+      const have = [...(m.kids || [])];
+      const want = [...new Set([...have, ...kids.filter(k => (k.parentEmails || []).includes(m.email)).map(k => k.id)])];
+      if (want.length !== have.length) ops.push([m.email, want]);
+    }
+    if (!ops.length) return 0;
+    const b = writeBatch(db);
+    for (const [e, want] of ops) b.update(doc(db, 'dirs', id, 'members', e), { kids: want });
+    await b.commit();
+    return ops.length;
+  },
+
+  // ---------- join requests ----------
   requestJoin(id, me, req) {
     return setDoc(doc(db, 'dirs', id, 'requests', me.uid), { ...req, uid: me.uid, email: me.email, name: me.name, photo: me.photo, at: serverTimestamp() });
   },
@@ -119,7 +185,8 @@ export const api = {
       b.set(doc(db, 'dirs', id, 'kids', newKidId), { ...newKid, parentEmails: [req.email], createdAt: serverTimestamp(), createdBy: me.email });
       linked.push(newKidId);
     }
-    b.set(doc(db, 'dirs', id, 'members', req.email), { email: req.email, name: req.name || '', role, kids: linked, addedAt: serverTimestamp(), addedBy: me.email });
+    // merge + arrayUnion: approving a second request for someone already in must add to their children, not replace them.
+    b.set(doc(db, 'dirs', id, 'members', req.email), { email: req.email, name: req.name || '', role, kids: arrayUnion(...linked), ...(req.phone ? { phone: req.phone } : {}), addedAt: serverTimestamp(), addedBy: me.email }, { merge: true });
     for (const k of kids) b.update(doc(db, 'dirs', id, 'kids', k), { parentEmails: arrayUnion(req.email) });
     b.delete(doc(db, 'dirs', id, 'requests', req.id));
     await b.commit();

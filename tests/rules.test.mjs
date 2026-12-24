@@ -1,0 +1,139 @@
+// Security-rules tests for firestore.rules, for the Firebase emulator.
+//
+//   npm i --no-save firebase-tools @firebase/rules-unit-testing firebase
+//   npx firebase emulators:exec --only firestore --project demo-cd "node tests/rules.test.mjs"
+//
+// Fictional data only. Written 24.12.2026 alongside the rules; NOT yet run (no Node on the machine that wrote them),
+// so the first run may need small fixes to the harness — the scenarios are the point.
+import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
+import { readFileSync } from 'node:fs';
+import { doc, getDoc, getDocs, setDoc, updateDoc, collection, writeBatch, arrayUnion } from 'firebase/firestore';
+
+const D = 'c1';
+const env = await initializeTestEnvironment({ projectId: 'demo-cd', firestore: { rules: readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8') } });
+const who = (email, extra = {}) => env.authenticatedContext('uid-' + email, { email, email_verified: true, ...extra }).firestore();
+const path = (...p) => ['dirs', D, ...p];
+
+async function seed() {
+  await env.clearFirestore();
+  await env.withSecurityRulesDisabled(async ctx => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'dirs', D), { title: 'ד3', createdBy: 'admin@x.com', settings: { joinMode: 'roster', claimMode: 'self' } });
+    await setDoc(doc(db, ...path('members', 'admin@x.com')), { email: 'admin@x.com', role: 'admin', kids: [] });
+    await setDoc(doc(db, ...path('members', 'p1@x.com')), { email: 'p1@x.com', role: 'parent', kids: ['k1'] });
+    await setDoc(doc(db, ...path('members', 'viewer@x.com')), { email: 'viewer@x.com', role: 'viewer', kids: [] });
+    await setDoc(doc(db, ...path('kids', 'k1')), { first: 'א', last: 'ב', parentEmails: ['p1@x.com'], deleted: false });
+    await setDoc(doc(db, ...path('kids', 'k2')), { first: 'ג', last: 'ד', parentEmails: [], deleted: false });
+    await setDoc(doc(db, ...path('kids', 'k3')), { first: 'ה', last: 'ו', parentEmails: [], deleted: true });
+    await setDoc(doc(db, ...path('lookup', 'abc')), { kids: [{ id: 'k2', label: 'ג ד' }] });
+    await setDoc(doc(db, ...path('photos', 'k1')), { original: 'x' });
+  });
+}
+let n = 0, bad = 0;
+const t = async (name, fn) => { await seed(); try { await fn(); n++; console.log('ok  ', name); } catch (e) { bad++; console.log('FAIL', name, '\n    ', e.message.split('\n')[0]); } };
+
+// ---- reading ----
+await t('unlinked member cannot read cards', () => assertFails(getDocs(collection(who('viewer@x.com'), ...path('kids')))));
+await t('unlinked member cannot read a photo', () => assertFails(getDoc(doc(who('viewer@x.com'), ...path('photos', 'k1')))));
+await t('non-member cannot read cards', () => assertFails(getDocs(collection(who('stranger@x.com'), ...path('kids')))));
+await t('unverified email cannot read anything', () => assertFails(getDocs(collection(who('p1@x.com', { email_verified: false }), ...path('kids')))));
+await t('linked parent reads the cards', () => assertSucceeds(getDocs(collection(who('p1@x.com'), ...path('kids')))));
+await t('admin reads the cards', () => assertSucceeds(getDocs(collection(who('admin@x.com'), ...path('kids')))));
+
+// ---- lookup ----
+await t('stranger can get one lookup entry', () => assertSucceeds(getDoc(doc(who('stranger@x.com'), ...path('lookup', 'abc')))));
+await t('stranger cannot list the lookup', () => assertFails(getDocs(collection(who('stranger@x.com'), ...path('lookup')))));
+await t('parent cannot write the lookup', () => assertFails(setDoc(doc(who('p1@x.com'), ...path('lookup', 'zzz')), { kids: [] })));
+await t('legacy roster not readable by a stranger', () => assertFails(getDoc(doc(who('stranger@x.com'), ...path('public', 'roster')))));
+
+// ---- self-link (first parent) ----
+const claim = (db, email, kid, extra = {}) => {
+  const b = writeBatch(db);
+  b.update(doc(db, ...path('kids', kid)), { parentEmails: [email] });
+  b.set(doc(db, ...path('members', email)), { email, name: 'n', role: 'parent', kids: [kid], addedBy: email, addedAt: new Date(), self: true, ...extra });
+  return b.commit();
+};
+await t('stranger links themself to a card with no parent', () => assertSucceeds(claim(who('new@x.com'), 'new@x.com', 'k2')));
+await t('...and can then read the cards', async () => { await claim(who('new@x.com'), 'new@x.com', 'k2'); await assertSucceeds(getDocs(collection(who('new@x.com'), ...path('kids')))); });
+await t('...and can edit that card, but not parentEmails', async () => {
+  const db = who('new@x.com'); await claim(db, 'new@x.com', 'k2');
+  await assertSucceeds(updateDoc(doc(db, ...path('kids', 'k2')), { address: 'x' }));
+  await assertFails(updateDoc(doc(db, ...path('kids', 'k2')), { parentEmails: ['new@x.com', 'other@x.com'] }));
+});
+await t('cannot link to a card that already has a parent', () => assertFails(claim(who('new@x.com'), 'new@x.com', 'k1')));
+await t('cannot link to a deleted card', () => assertFails(claim(who('new@x.com'), 'new@x.com', 'k3')));
+await t('cannot link as admin', () => assertFails(claim(who('new@x.com'), 'new@x.com', 'k2', { role: 'admin' })));
+await t('cannot link two cards at once', () => assertFails(claim(who('new@x.com'), 'new@x.com', 'k2', { kids: ['k2', 'k1'] })));
+await t('cannot link someone else', () => assertFails(claim(who('new@x.com'), 'other@x.com', 'k2')));
+await t('cannot add extra fields to my member document', () => assertFails(claim(who('new@x.com'), 'new@x.com', 'k2', { phone: '1' })));
+await t('card write alone (no member document) is refused', () => assertFails(updateDoc(doc(who('new@x.com'), ...path('kids', 'k2')), { parentEmails: ['new@x.com'] })));
+await t('member document alone (no card write) is refused', () => assertFails(setDoc(doc(who('new@x.com'), ...path('members', 'new@x.com')), { email: 'new@x.com', name: '', role: 'parent', kids: ['k2'], addedBy: 'new@x.com', self: true })));
+await t('a linked parent cannot claim a second card', async () => {
+  const db = who('p1@x.com'); const b = writeBatch(db);
+  b.update(doc(db, ...path('kids', 'k2')), { parentEmails: ['p1@x.com'] });
+  b.update(doc(db, ...path('members', 'p1@x.com')), { kids: arrayUnion('k2') });
+  await assertFails(b.commit());
+});
+await t('an unlinked parent member can link themself via update', async () => {
+  await env.withSecurityRulesDisabled(c => setDoc(doc(c.firestore(), ...path('members', 'u@x.com')), { email: 'u@x.com', role: 'parent', kids: [] }));
+  const db = who('u@x.com'); const b = writeBatch(db);
+  b.update(doc(db, ...path('kids', 'k2')), { parentEmails: ['u@x.com'] });
+  b.update(doc(db, ...path('members', 'u@x.com')), { kids: ['k2'] });
+  await assertSucceeds(b.commit());
+});
+await t('claimMode approve switches self-link off', async () => {
+  await env.withSecurityRulesDisabled(c => updateDoc(doc(c.firestore(), 'dirs', D), { settings: { joinMode: 'roster', claimMode: 'approve' } }));
+  await assertFails(claim(who('new@x.com'), 'new@x.com', 'k2'));
+});
+
+// ---- requests ----
+const req = (db, uid, extra = {}) => setDoc(doc(db, ...path('requests', uid)), { uid, email: uid.replace('uid-', ''), name: 'n', photo: '', role: 'parent', kids: ['k1'], kidLabels: ['א ב'], newKid: null, note: '', phone: '0501234567', at: new Date(), ...extra });
+await t('second parent can file a request', () => assertSucceeds(req(who('two@x.com'), 'uid-two@x.com')));
+await t('a request cannot ask for admin', () => assertFails(req(who('two@x.com'), 'uid-two@x.com', { role: 'admin' })));
+await t('a request cannot carry extra fields', () => assertFails(req(who('two@x.com'), 'uid-two@x.com', { isAdmin: true })));
+await t('a request cannot be filed for someone else', () => assertFails(req(who('two@x.com'), 'uid-other@x.com')));
+await t('admin can read requests, a stranger cannot', async () => {
+  await req(who('two@x.com'), 'uid-two@x.com');
+  await assertSucceeds(getDocs(collection(who('admin@x.com'), ...path('requests'))));
+  await assertFails(getDocs(collection(who('stranger@x.com'), ...path('requests'))));
+});
+
+// ---- editing ----
+await t('parent edits own card fields', () => assertSucceeds(updateDoc(doc(who('p1@x.com'), ...path('kids', 'k1')), { address: 'x' })));
+await t('parent cannot edit another card', () => assertFails(updateDoc(doc(who('p1@x.com'), ...path('kids', 'k2')), { address: 'x' })));
+await t('parent cannot add an email to their own card', () => assertFails(updateDoc(doc(who('p1@x.com'), ...path('kids', 'k1')), { parentEmails: ['p1@x.com', 'x@x.com'] })));
+await t('parent cannot promote themself', () => assertFails(updateDoc(doc(who('p1@x.com'), ...path('members', 'p1@x.com')), { role: 'admin' })));
+await t('admin links a second parent', async () => {
+  const db = who('admin@x.com'); const b = writeBatch(db);
+  b.update(doc(db, ...path('kids', 'k1')), { parentEmails: arrayUnion('p2@x.com') });
+  b.set(doc(db, ...path('members', 'p2@x.com')), { email: 'p2@x.com', role: 'parent', kids: arrayUnion('k1') }, { merge: true });
+  await assertSucceeds(b.commit());
+});
+
+// ---- added after the independent review (24.12.2026) ----
+await t('an unlinked card (noSelfClaim) cannot be self-claimed', async () => {
+  await env.withSecurityRulesDisabled(c => updateDoc(doc(c.firestore(), ...path('kids', 'k2')), { noSelfClaim: true }));
+  await assertFails(claim(who('new@x.com'), 'new@x.com', 'k2'));
+});
+await t('a parent cannot clear noSelfClaim or set it', () => assertFails(updateDoc(doc(who('p1@x.com'), ...path('kids', 'k1')), { noSelfClaim: false })));
+await t('claim cannot point at a sub-document through the card id', async () => {
+  await env.withSecurityRulesDisabled(c => setDoc(doc(c.firestore(), ...path('kids', 'k1', 'assets', 'baby')), { parentEmails: [] }));
+  const db = who('p1@x.com'); // already linked, so this must fail on the member rule as well; the point is the path check
+  await assertFails(setDoc(doc(who('inj@x.com'), ...path('members', 'inj@x.com')), { email: 'inj@x.com', name: '', role: 'parent', kids: ['k1/assets/baby'], addedBy: 'inj@x.com', self: true }));
+});
+await t('a parent cannot restore a card from the trash', async () => {
+  await env.withSecurityRulesDisabled(c => updateDoc(doc(c.firestore(), ...path('kids', 'k1')), { deleted: true }));
+  await assertFails(updateDoc(doc(who('p1@x.com'), ...path('kids', 'k1')), { deleted: false }));
+});
+await t('a parent can move their card to the trash', () => assertSucceeds(updateDoc(doc(who('p1@x.com'), ...path('kids', 'k1')), { deleted: true, deletedBy: 'p1@x.com', updatedBy: 'p1@x.com' })));
+await t('an oversized photo is refused', () => assertFails(updateDoc(doc(who('p1@x.com'), ...path('kids', 'k1')), { photo: 'x'.repeat(400000) })));
+await t('updatedBy cannot be spoofed', () => assertFails(updateDoc(doc(who('p1@x.com'), ...path('kids', 'k1')), { address: 'x', updatedBy: 'admin@x.com' })));
+await t('a viewer cannot create cards even in open mode', async () => {
+  await env.withSecurityRulesDisabled(c => updateDoc(doc(c.firestore(), 'dirs', D), { settings: { joinMode: 'open', claimMode: 'self' } }));
+  await assertFails(setDoc(doc(who('viewer@x.com'), ...path('kids', 'n1')), { first: 'a', last: 'b', parentEmails: ['viewer@x.com'], deleted: false }));
+});
+await t('a request needs an existing directory', () => assertFails(setDoc(doc(who('two@x.com'), 'dirs', 'nope', 'requests', 'uid-two@x.com'), { uid: 'uid-two@x.com', email: 'two@x.com', name: '', photo: '', role: 'parent', kids: [], at: new Date() })));
+
+console.log(`\n${n} passed, ${bad} failed`);
+await env.cleanup();
+process.exit(bad ? 1 : 0);

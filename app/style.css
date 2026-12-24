@@ -283,3 +283,23 @@ dialog.sheet .x{position:absolute;top:10px;left:12px;z-index:3;width:34px;height
 .caddr em{font-style:normal;font-size:13px;color:var(--accent)}
 .btn.wide{margin:16px 18px 0;width:calc(100% - 36px)}
 .btn svg{width:18px;height:18px}
+
+/* ---- sign-in with a password, "which child is yours", admin invitation ---- */
+.pwform{display:grid;gap:10px}
+.pwform .btn{width:100%}
+.gate .hint .link{font-size:inherit}
+.alt{font-size:14px;color:var(--muted)}
+.alt summary{cursor:pointer;padding:4px 0}
+.alt form{margin-top:8px}
+.kidopts{display:grid;gap:8px}
+.kidopt{display:flex;align-items:center;gap:12px;border:1.5px solid #d6dae5;border-radius:14px;padding:12px 14px;background:#fff;cursor:pointer}
+.kidopt input{width:auto;accent-color:var(--accent)}
+.kidopt span{display:grid}
+.kidopt small{color:var(--muted)}
+.kidopt:has(input:checked){border-color:var(--accent);box-shadow:0 0 0 2px rgba(79,111,179,.18)}
+.notify{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
+.notify .btn.wa{background:var(--wa);border-color:var(--wa)}
+.req.done{background:#eef8f1;border-color:#bfe3cb}
+.warn{background:#fff4e0;border-radius:10px;padding:8px 12px;font-size:14px}
+details.inv{margin:6px 0}
+details.inv summary{cursor:pointer;color:var(--accent);font-size:14px}

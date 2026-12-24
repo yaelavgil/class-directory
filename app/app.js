@@ -19,6 +19,7 @@ if (useMock) { mock = await mod('./api-mock.js'); await mock.seedMock(DEMO_DIR);
 const { openViewer, openCropper, pickImage, shrinkDataUrl } = await mod('./photo.js');
 const { wireTextFields, cleanTextFields, sanitizeText } = await mod('./text.js');
 import { PHOTO_SLOTS, THUMB } from './slots.js';
+import { buildLookup } from './names.js';
 
 // ---------------- helpers ----------------
 const $ = (s, el = document) => el.querySelector(s);
@@ -121,9 +122,16 @@ const doodlesHtml = () => `<div class="doodles" aria-hidden="true">${DOODLES.map
 // ---------------- state ----------------
 const st = {
   user: undefined, creator: false, dirId: CD.dir || params.get('d'), dir: null, member: null, kids: [],
-  requests: [], members: [], myReq: null, roster: [], q: '', unsub: [], adminTab: 'requests', busy: false,
+  requests: [], members: [], myReq: null, q: '', unsub: [], adminTab: 'requests', busy: false,
+  authMode: 'in',      // gate form: 'in' (sign in) or 'up' (create account)
+  claim: null,         // the "which child is yours" flow: { step, role, first, last, yourname, matches, kid, already }
+  approved: [],        // requests approved in this session, kept on screen so the admin can send the invitation
+  openEditFor: null,   // a card to open for editing as soon as it arrives (right after a parent links themself)
 };
 const isAdmin = () => st.member?.role === 'admin';
+// A member sees the class only once tied to a child (admins always). Mirrors isLinked() in firestore.rules.
+const isLinked = () => isAdmin() || (st.member?.kids || []).length > 0;
+const claimOpen = () => (st.dir?.settings?.claimMode || 'self') === 'self';
 const canEdit = k => isAdmin() || (st.user && (k.parentEmails || []).includes(st.user.email));
 const fields = () => ({ ...FIELD_DEFAULTS, ...(st.dir?.settings?.fields || {}) });
 const liveKids = () => st.kids.filter(k => !k.deleted).sort(byName);
@@ -158,42 +166,55 @@ if (st.dirId) {
 api.onUser(async u => {
   st.user = u;
   clearSubs();
-  st.member = null; st.myReq = null; st.kids = []; st.requests = []; st.members = [];
-  st.creator = u ? await api.isCreator() : false;
-  if (u && st.dirId && st.dir) {
+  st.member = null; st.myReq = null; st.kids = []; st.requests = []; st.members = []; st.claim = null;
+  st.creator = u?.verified ? await api.isCreator() : false;
+  // A password account that has not confirmed its mailbox yet can read nothing: the rules require email_verified.
+  if (u?.verified && st.dirId && st.dir) {
     st.unsub.push(api.watchDir(st.dirId, d => { st.dir = d; applyTheme(); render(); }));
     st.unsub.push(api.watchMembership(st.dirId, m => {
-      const was = st.member?.role;
+      const was = isLinked();
       st.member = m;
-      if (m && !was) startMemberSubs();
+      if (isLinked() && !was) startMemberSubs();
+      if (!isLinked() && was) { memberSubs.forEach(x => x()); memberSubs = []; st.kids = []; }
       render();
     }));
     st.unsub.push(api.watchMyRequest(st.dirId, u, r => { st.myReq = r; render(); }));
-    st.roster = await api.getRoster(st.dirId);
   }
   render();
 });
 
+// Verification happens in the mailbox, often on the same phone: when the tab comes back, check again.
+document.addEventListener('visibilitychange', () => { if (!document.hidden && st.user && !st.user.verified) api.refreshUser().catch(() => {}); });
+
 let memberSubs = [];
 function startMemberSubs() {
   memberSubs.forEach(u => u()); memberSubs = [];
-  memberSubs.push(api.watchKids(st.dirId, ks => { st.kids = ks; syncRoster(); render(); }));
+  memberSubs.push(api.watchKids(st.dirId, ks => {
+    st.kids = ks; adminSync(); render();
+    // Right after a parent links themself: open their child's card so they can fill it in.
+    const k = st.openEditFor && ks.find(x => x.id === st.openEditFor);
+    if (k) { st.openEditFor = null; kidDialog(k); }
+  }));
   if (isAdmin()) {
     memberSubs.push(api.watchRequests(st.dirId, r => { st.requests = r; render(); }));
-    memberSubs.push(api.watchMembers(st.dirId, m => { st.members = m; render(); }));
+    memberSubs.push(api.watchMembers(st.dirId, m => { st.members = m; adminSync(); render(); }));
   }
   st.unsub.push(() => { memberSubs.forEach(u => u()); memberSubs = []; });
 }
 
-// Admins keep the public name list (used on the join screen) in step with the kids collection.
-let rosterKey = '';
-function syncRoster() {
-  if (!isAdmin()) return;
-  const names = liveKids().map(k => ({ id: k.id, label: fullName(k) }));
-  const key = JSON.stringify(names);
-  if (key === rosterKey) return;
-  if (rosterKey || key !== JSON.stringify(st.roster)) api.setRoster(st.dirId, names).catch(() => {});
-  rosterKey = key; st.roster = names;
+// Admin housekeeping, run from whichever admin has the page open:
+//  1. dirs/{d}/lookup — the hashed name index the "which child is yours" step reads. The class list itself is never public.
+//  2. members/{e}.kids — what opens the class page to a parent — must include every card that lists them.
+let lookupKey = '', reconKey = '';
+async function adminSync() {
+  if (!isAdmin() || !st.kids.length) return;
+  const lk = await buildLookup(st.dirId, liveKids());
+  const key = JSON.stringify([...lk]);
+  if (key !== lookupKey) { lookupKey = key; api.syncLookup(st.dirId, lk).catch(err => { lookupKey = ''; console.warn('lookup', err); }); }   // retried on the next change, e.g. once the rules are published
+  if (st.members.length) {
+    const rk = JSON.stringify([st.members.map(m => [m.email, [...(m.kids || [])].sort()]), st.kids.map(k => [k.id, k.parentEmails || []])]);
+    if (rk !== reconKey) { reconKey = rk; api.reconcileMembers(st.dirId, st.members, st.kids).catch(err => console.warn('reconcile', err)); }
+  }
 }
 
 // ---------------- render ----------------
@@ -201,8 +222,9 @@ function render() {
   if (st.user === undefined) { root.innerHTML = `<div class="center"><p class="muted">טוען…</p></div>`; return; }
   if (st.dirId && !st.dir) { root.innerHTML = shell(`<div class="panel"><h2>הדף לא נמצא</h2><p>ייתכן שהקישור שגוי.</p><a class="btn" href="${CD.base}">לדפים שלי</a></div>`); return; }
   if (!st.user) { root.innerHTML = shell(gateView()); return; }
+  if (!st.user.verified) { root.innerHTML = shell(verifyView()); return; }
   if (!st.dirId) { homeView(); return; }
-  if (!st.member) { root.innerHTML = shell(joinView()); return; }
+  if (!st.member || !isLinked()) { root.innerHTML = shell(claimView()); return; }
   root.innerHTML = shell(dirView(), true);
 }
 
@@ -216,17 +238,41 @@ const titleBlock = () => st.dir ? `
   </header>` : `<header class="hero"><p class="year">Class Directory</p><h1>דפי קשר</h1></header>`;
 
 function gateView() {
+  const up = st.authMode === 'up';
   return `${titleBlock()}
   <section class="panel gate">
-    <h2>כניסה לדף הקשר</h2>
-    <p>הדף פתוח רק להורים ולילדי הכיתה. אחרי הכניסה הראשונה, מנהלי הדף יאשרו אותך.</p>
+    <h2>${up ? 'יצירת חשבון' : 'כניסה לדף הקשר'}</h2>
+    <p>הדף פתוח רק להורים ולילדי הכיתה. בכניסה הראשונה תתבקשו לבחור את הילד/ה שלכם.</p>
     <button class="btn google" data-act="google"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M22.5 12.3c0-.8-.1-1.5-.2-2.2H12v4.2h5.9a5 5 0 0 1-2.2 3.3v2.7h3.5c2.1-1.9 3.3-4.7 3.3-8z"/><path fill="#34A853" d="M12 23c3 0 5.4-1 7.2-2.7l-3.5-2.7c-1 .7-2.2 1.1-3.7 1.1-2.9 0-5.3-1.9-6.2-4.5H2.2v2.8A11 11 0 0 0 12 23z"/><path fill="#FBBC05" d="M5.8 14.2a6.6 6.6 0 0 1 0-4.3V7.1H2.2a11 11 0 0 0 0 9.9z"/><path fill="#EA4335" d="M12 5.4c1.6 0 3.1.6 4.2 1.7l3.1-3.1A11 11 0 0 0 2.2 7.1l3.6 2.8C6.7 7.3 9.1 5.4 12 5.4z"/></svg> כניסה עם Google</button>
-    <div class="or"><span>או</span></div>
-    <form class="row" data-form="emaillink">
+    <div class="or"><span>או עם מייל וסיסמה</span></div>
+    <form class="pwform" data-form="pwauth">
       <input type="email" name="email" required placeholder="כתובת מייל" autocomplete="email" dir="ltr">
-      <button class="btn ghost">שליחת קישור כניסה</button>
+      <input type="password" name="password" required minlength="6" placeholder="${up ? 'בחרו סיסמה (לפחות 6 תווים)' : 'סיסמה'}" autocomplete="${up ? 'new-password' : 'current-password'}" dir="ltr">
+      <button class="btn">${up ? 'יצירת חשבון' : 'כניסה'}</button>
     </form>
-    <p class="hint">נשלח אליך מייל עם קישור. לוחצים עליו וזהו, בלי סיסמה.</p>
+    <p class="hint">${up
+      ? `כבר יש חשבון? <button class="link" data-act="authmode" data-mode="in">כניסה</button>`
+      : `פעם ראשונה? <button class="link" data-act="authmode" data-mode="up">יצירת חשבון</button> · <button class="link" data-act="resetpw">שכחתי סיסמה</button>`}</p>
+    ${up ? `<p class="hint">נשלח אליכם מייל עם קישור לאימות הכתובת. בלי האימות אי אפשר להיכנס.</p>` : ''}
+    <details class="alt"><summary>אפשר גם בלי סיסמה: קישור כניסה במייל</summary>
+      <form class="pwform" data-form="emaillink">
+        <input type="email" name="email" required placeholder="כתובת מייל" autocomplete="email" dir="ltr">
+        <button class="btn ghost">שליחת קישור כניסה</button>
+      </form>
+    </details>
+  </section>`;
+}
+
+// A password account has to confirm its mailbox before the rules let it read anything (email_verified).
+function verifyView() {
+  return `${titleBlock()}${userBar()}
+  <section class="panel">
+    <h2>עוד צעד קטן: אימות המייל</h2>
+    <p>שלחנו מייל אל <b dir="ltr">${esc(st.user.email)}</b>.</p>
+    <p>לוחצים על הקישור שבמייל, וחוזרים לכאן.</p>
+    <button class="btn" data-act="verified">אימתתי, להמשיך</button>
+    <button class="btn ghost" data-act="resendverify">שלחו לי שוב</button>
+    <p class="hint">לא רואים? כדאי לבדוק בספאם. הכתובת לא נכונה? יציאה ואז יצירת חשבון מחדש.</p>
   </section>`;
 }
 
@@ -255,37 +301,82 @@ async function homeView() {
 
 const userBar = () => `<div class="userbar"><span>${esc(st.user.name || st.user.email)}</span>${st.member ? `<em>${ROLE_HE[st.member.role]}</em>` : ''}<a href="${CD.base}" class="link">הדפים שלי</a><button class="link" data-act="signout">יציאה</button></div>`;
 
-function joinView() {
+// "Which child is yours?" — the first thing a signed-in, verified parent sees.
+//   1. type the child's name  2. see the match and confirm  3. linked at once (first parent) or sent to the admins (second parent).
+// The class list is never shown here: the name is looked up exactly, through a hashed index (app/names.js).
+function claimView() {
+  const dirName = classLabel(st.dir.title);
   if (st.myReq) {
     const r = st.myReq;
-    const kidNames = (r.kids || []).map(id => st.roster.find(n => n.id === id)?.label).filter(Boolean);
+    const names = [...(r.kidLabels || []), r.newKid ? `${r.newKid.first} ${r.newKid.last}`.trim() : ''].filter(Boolean);
     return `${titleBlock()}${userBar()}
     <section class="panel">
       <h2>הבקשה נשלחה ✓</h2>
-      <p>מנהלי הדף יאשרו אותך בקרוב. הדף ייפתח כאן אוטומטית ברגע שתאושר/י.</p>
-      <p class="muted">${r.role === 'parent' ? `ביקשת להצטרף כהורה של ${esc([...kidNames, r.newKid ? `${r.newKid.first} ${r.newKid.last}` : ''].filter(Boolean).join(', ') || '…')}` : 'ביקשת להצטרף לצפייה'}</p>
+      <p>מנהלי הדף יאשרו אותך בקרוב.</p>
+      <p>אחרי האישור תקבלו מהם קישור בוואטסאפ או במייל, והדף ייפתח כאן גם אם תחזרו אליו בעצמכם.</p>
+      <p class="muted">${r.role === 'parent' ? `ביקשת להצטרף כהורה של ${esc(names.join(', ') || '…')}` : `ביקשת להצטרף כילד/ה: ${esc(names.join(', ') || '…')}`}</p>
       <button class="btn ghost" data-act="cancelreq">ביטול הבקשה</button>
     </section>`;
   }
-  return `${titleBlock()}${userBar()}
+  const c = st.claim || (st.claim = { step: 'name', role: 'parent', first: '', last: '', yourname: st.user.name || '' });
+  const intro = st.member ? `<p class="ok">החשבון שלך אושר, אבל הוא עוד לא מקושר לילד/ה. בלי קישור אי אפשר לראות את הדף.</p>` : '';
+
+  if (c.step === 'confirm') {
+    if (!c.matches.length) return `${titleBlock()}${userBar()}
+      <section class="panel">
+        <h2>לא מצאנו את השם הזה</h2>
+        <p>בדקו את האיות (שם פרטי ושם משפחה, כפי שרשום בכיתה), או שלחו בקשה למנהלי הדף והם יטפלו.</p>
+        <button class="btn" data-act="claimback">נסו שוב</button>
+        <button class="btn ghost" data-act="claimnotfound">שלחו בקשה למנהלי הדף</button>
+      </section>`;
+    return `${titleBlock()}${userBar()}
+      <section class="panel">
+        <h2>זה הילד/ה שלך?</h2>
+        <form data-form="claimconfirm" class="join">
+          <div class="kidopts">${c.matches.map((m, i) => `<label class="kidopt"><input type="radio" name="kid" value="${esc(m.id)}" ${i === 0 ? 'checked' : ''}><span><b>${esc(m.label)}</b><small>${esc(dirName)}${st.dir.year ? ` · ${esc(st.dir.year)}` : ''}</small></span></label>`).join('')}</div>
+          <p class="hint">${c.role === 'parent' ? 'אחרי האישור תראו את כל הפרטים של הילד/ה ותוכלו להשלים ולעדכן אותם.' : 'בקשה של ילד/ה עוברת לאישור מנהלי הדף.'}</p>
+          <button class="btn">${c.role === 'parent' ? 'כן, זה הילד/ה שלי' : 'כן, זה אני'}</button>
+          <button type="button" class="btn ghost" data-act="claimback">לא, חזרה</button>
+        </form>
+      </section>`;
+  }
+
+  if (c.step === 'approval') {
+    const why = !c.kid ? 'השם לא נמצא ברשימה. מנהלי הדף יבדקו ויוסיפו.'
+      : c.already ? 'לא הצלחנו לקשר אוטומטית: כנראה שלילד/ה הזה כבר מקושר הורה אחר. כדי להצטרף כהורה נוסף צריך אישור של מנהלי הדף.'
+      : c.role !== 'parent' || (st.member && st.member.role !== 'parent') ? 'הצטרפות של ילד/ה מאושרת על ידי מנהלי הדף.'
+      : 'בדף הזה כל הצטרפות מאושרת על ידי מנהלי הדף.';
+    const who = c.kid ? c.kid.label : `${c.first} ${c.last}`.trim();
+    return `${titleBlock()}${userBar()}
+      <section class="panel">
+        <h2>בקשה לאישור מנהלי הדף</h2>
+        <p>${esc(why)}</p>
+        <p class="muted">${c.role === 'parent' ? 'הורה של' : 'ילד/ה'}: <b>${esc(who)}</b></p>
+        <form data-form="claimrequest" class="join">
+          <label>טלפון נייד (לא חובה)<input name="phone" type="tel" dir="ltr" placeholder="05X-XXXXXXX"><small class="hint">כדי שהמנהלת תוכל לשלוח לכם את הקישור בוואטסאפ.</small></label>
+          <label>משהו שיעזור לזהות אתכם (לא חובה)<input name="note" placeholder="למשל: אבא של ${esc(c.first || 'הילד')}" data-maxlen="80"></label>
+          <button class="btn">שליחת הבקשה</button>
+          <button type="button" class="btn ghost" data-act="claimback">חזרה</button>
+        </form>
+      </section>`;
+  }
+
+  return `${titleBlock()}${userBar()}${intro}
   <section class="panel">
-    <h2>בקשת הצטרפות</h2>
-    <form data-form="join" class="join">
-      <fieldset class="seg">
-        <label><input type="radio" name="role" value="parent" checked> אני הורה</label>
-        <label><input type="radio" name="role" value="viewer"> אני ילד/ה בכיתה</label>
-        <label><input type="radio" name="role" value="viewer2"> אחר</label>
-      </fieldset>
-      <div class="ifparent">
-        <p class="lbl">של מי? (אפשר לבחור יותר מאחד)</p>
-        <div class="chips pick">${st.roster.map(n => `<label><input type="checkbox" name="kid" value="${esc(n.id)}"><span>${esc(n.label)}</span></label>`).join('') || '<p class="muted">הרשימה עוד ריקה.</p>'}</div>
-        <details ${st.roster.length ? '' : 'open'}><summary>הילד/ה שלי לא ברשימה</summary>
-          <div class="grid2"><label>שם פרטי<input name="nfirst"></label><label>שם משפחה<input name="nlast"></label></div>
-        </details>
+    <h2>מה שם הילד/ה שלכם?</h2>
+    <form data-form="claimname" class="join">
+      <div class="grid2">
+        <label>שם פרטי<input name="first" required value="${esc(c.first)}" autocomplete="off"></label>
+        <label>שם משפחה<input name="last" value="${esc(c.last)}" autocomplete="off"></label>
       </div>
-      <label>משהו שיעזור לזהות אותך (לא חובה)<input name="note" placeholder="למשל: אמא של גור"></label>
-      <button class="btn">שליחת בקשה</button>
+      ${st.user.name ? '' : `<label>השם שלכם<input name="yourname" required value="${esc(c.yourname)}" autocomplete="name" placeholder="כדי שנדע מי אתם"></label>`}
+      ${st.member ? '' : `<fieldset class="seg">
+        <label><input type="radio" name="role" value="parent" ${c.role === 'parent' ? 'checked' : ''}> אני הורה</label>
+        <label><input type="radio" name="role" value="viewer" ${c.role === 'viewer' ? 'checked' : ''}> אני ילד/ה בכיתה</label>
+      </fieldset>`}
+      <button class="btn">המשך</button>
     </form>
+    <p class="hint">הרשימה של הכיתה לא מוצגת: מקלידים את השם, והדף מחפש אותו.</p>
   </section>`;
 }
 
@@ -471,6 +562,22 @@ function adminDialog(tab) {
   fillAdmin(d);
 }
 
+// The invitation the admin sends by hand. Nothing is sent from here: these only build a WhatsApp link and a mailto,
+// and she presses them herself. (No Blaze plan means no automatic sending, by design.)
+const inviteText = m => {
+  const names = m.kidNames || (m.kids || []).map(id => { const k = st.kids.find(x => x.id === id); return k ? fullName(k) : ''; }).filter(Boolean);
+  return `שלום${m.name ? ' ' + m.name : ''}, אישרתי את הצטרפותך לדף הקשר של ${classLabel(st.dir.title)}${names.length ? ` (${names.join(', ')})` : ''}.\nאפשר להיכנס, להשלים את הפרטים ולערוך אותם כאן:\n${dirUrl(st.dirId)}`;
+};
+const notifyBtns = m => {
+  const text = inviteText(m);
+  const wa = `https://wa.me/${m.phone ? intl(m.phone) : ''}?text=${encodeURIComponent(text)}`;
+  const mail = `mailto:${m.email}?subject=${encodeURIComponent('הצטרפות לדף הקשר של ' + classLabel(st.dir.title))}&body=${encodeURIComponent(text)}`;
+  return `<div class="notify">
+    <a class="btn wa" href="${wa}" target="_blank" rel="noopener">${I.wa} שלחי בוואטסאפ${m.phone ? '' : ' (תבחרי איש קשר)'}</a>
+    <a class="btn ghost" href="${mail}">✉ שלחי במייל</a>
+    <button type="button" class="link" data-act="copyinvite" data-email="${esc(m.email)}">העתקת ההודעה</button></div>`;
+};
+
 function fillAdmin(d = $('dialog.admin-dlg')) {
   if (!d) return;
   d.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === st.adminTab));
@@ -480,15 +587,24 @@ function fillAdmin(d = $('dialog.admin-dlg')) {
   const kidsOf = email => kids.filter(k => (k.parentEmails || []).includes(email));
   const t = st.adminTab;
   if (t === 'requests') {
-    body.innerHTML = st.requests.length ? st.requests.map(r => `
+    const done = st.approved.map((m, i) => `
+      <div class="req done"><div class="who"><b>${esc(m.name || m.email)}</b> אושר/ה ✓</div>
+        <p class="hint">עכשיו שלחי לו/ה את הקישור. שום הודעה לא נשלחת לבד, את לוחצת בעצמך.</p>
+        ${notifyBtns(m)}
+        <button class="link" data-act="dismissapproved" data-i="${i}">סיימתי, להסתיר</button></div>`).join('');
+    body.innerHTML = done + (st.requests.length ? st.requests.map(r => {
+      const asked = (r.kids || []).map(id => kids.find(k => k.id === id)).filter(Boolean);
+      const taken = asked.filter(k => (k.parentEmails || []).length);
+      return `
       <form class="req" data-form="approve" data-id="${esc(r.id)}">
-        <div class="who"><b>${esc(r.name || r.email)}</b> <span dir="ltr">${esc(r.email)}</span></div>
+        <div class="who"><b>${esc(r.name || r.email)}</b> <span dir="ltr">${esc(r.email)}</span>${r.phone ? ` · <span dir="ltr">${esc(fmtPhone(r.phone))}</span>` : ''}</div>
         ${r.note ? `<p class="note">"${esc(r.note)}"</p>` : ''}
+        ${taken.length ? `<p class="warn">הורה נוסף: ל${esc(taken.map(fullName).join(', '))} כבר מקושר ${esc(taken.flatMap(k => k.parentEmails).join(', '))}. בדקי שהבקשה באמת ממשפחה.</p>` : ''}
         <label class="inline">תפקיד <select name="role">${['parent', 'viewer', 'admin'].map(x => `<option value="${x}" ${(r.role === x) ? 'selected' : ''}>${ROLE_HE[x]}</option>`).join('')}</select></label>
-        <p class="lbl">הורה של:</p>${kidChips('kid', r.kids || [])}
-        ${r.newKid ? `<label class="inline"><input type="checkbox" name="mknew" checked> ליצור כרטיס חדש: <b>${esc(r.newKid.first)} ${esc(r.newKid.last)}</b></label>` : ''}
+        <p class="lbl">מקושר/ת לכרטיס של:</p>${kidChips('kid', r.kids || [])}
+        ${r.newKid ? `<label class="inline"><input type="checkbox" name="mknew" checked> השם לא נמצא ברשימה. ליצור כרטיס חדש: <b>${esc(r.newKid.first)} ${esc(r.newKid.last)}</b></label>` : ''}
         <div class="dlg-actions"><button class="btn">אישור</button><button type="button" class="btn ghost danger" data-act="reject" data-id="${esc(r.id)}">דחייה</button></div>
-      </form>`).join('') : `<p class="muted">אין בקשות ממתינות 🎉</p>`;
+      </form>`; }).join('') : (done ? '' : `<p class="muted">אין בקשות ממתינות 🎉</p>`));
   } else if (t === 'members') {
     const ms = [...st.members].sort((a, b) => (a.role > b.role ? 1 : -1) || (a.name || '').localeCompare(b.name || '', 'he'));
     body.innerHTML = `
@@ -504,12 +620,13 @@ function fillAdmin(d = $('dialog.admin-dlg')) {
         <select data-act="setrole" data-email="${esc(m.email)}">${['parent', 'viewer', 'admin'].map(x => `<option value="${x}" ${m.role === x ? 'selected' : ''}>${ROLE_HE[x]}</option>`).join('')}</select>
         <div class="linked">${kidsOf(m.email).map(k => `<span class="tag">${esc(fullName(k))}<button data-act="unlink" data-email="${esc(m.email)}" data-id="${k.id}" aria-label="ניתוק">×</button></span>`).join('')}
           <select data-act="link" data-email="${esc(m.email)}"><option value="">+ קישור לילד/ה</option>${kids.filter(k => !kidsOf(m.email).includes(k)).map(k => `<option value="${k.id}">${esc(fullName(k))}</option>`).join('')}</select></div>
+        ${m.email === st.user.email ? '' : `<details class="inv"><summary>הודעת כניסה</summary>${notifyBtns(m)}</details>`}
         ${m.email === st.user.email ? '' : `<button class="link danger" data-act="rmmember" data-email="${esc(m.email)}">הסרה</button>`}
       </li>`).join('')}</ul>`;
   } else if (t === 'roster') {
     const unclaimed = kids.filter(k => !(k.parentEmails || []).length);
     body.innerHTML = `
-      <p>מדביקים את רשימת השמות מהמורה, שם אחד בכל שורה ("שם פרטי שם משפחה"). נוצרים כרטיסים ריקים, וההורים בוחרים מהרשימה כשהם מבקשים להצטרף. שמות שכבר קיימים מדלגים עליהם.</p>
+      <p>מדביקים את רשימת השמות מהמורה, שם אחד בכל שורה ("שם פרטי שם משפחה"). נוצרים כרטיסים ריקים, וכל הורה מקליד את שם הילד/ה שלו בכניסה הראשונה. הרשימה עצמה לא מוצגת להורים. שמות שכבר קיימים מדלגים עליהם.</p>
       <form data-form="roster"><textarea name="names" rows="8" placeholder="שם פרטי שם משפחה&#10;שם פרטי שם משפחה"></textarea><button class="btn">הוספה לרשימה</button></form>
       <p class="lbl">${kids.length} ילדים בדף · ${unclaimed.length} עוד בלי הורה מקושר</p>
       ${unclaimed.length ? `<div class="chips">${unclaimed.map(k => `<span class="tag">${esc(fullName(k))}</span>`).join('')}</div>` : ''}`;
@@ -523,9 +640,13 @@ function fillAdmin(d = $('dialog.admin-dlg')) {
       <label>צבע רקע<select name="color">${Object.entries(COLORS).map(([k, l]) => `<option value="${k}" ${st.dir.color === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <label class="inline"><input type="checkbox" name="doodles" ${st.dir.doodles !== false ? 'checked' : ''}> איורים ברקע</label>
       <fieldset class="span2"><legend>איך מוסיפים ילדים</legend>
-        <label class="inline"><input type="radio" name="joinMode" value="roster" ${(s.joinMode || 'roster') === 'roster' ? 'checked' : ''}> מרשימת המורה: הורים בוחרים את הילד שלהם, מנהלים מאשרים</label>
+        <label class="inline"><input type="radio" name="joinMode" value="roster" ${(s.joinMode || 'roster') === 'roster' ? 'checked' : ''}> מרשימת המורה: הורים מקלידים את שם הילד שלהם</label>
         <label class="inline"><input type="radio" name="joinMode" value="open" ${s.joinMode === 'open' ? 'checked' : ''}> הורה מאושר יכול להוסיף כרטיס לילד שלו</label>
         <label class="inline"><input type="radio" name="joinMode" value="admin" ${s.joinMode === 'admin' ? 'checked' : ''}> רק מנהלים מוסיפים</label>
+      </fieldset>
+      <fieldset class="span2"><legend>איך הורה מתחבר לילד/ה שלו</legend>
+        <label class="inline"><input type="radio" name="claimMode" value="self" ${(s.claimMode || 'self') === 'self' ? 'checked' : ''}> הורה ראשון מתחבר לבד: מקליד את שם הילד/ה, מאשר, ומקושר מיד. הורה נוסף לאותו ילד/ה מחכה לאישור שלכם</label>
+        <label class="inline"><input type="radio" name="claimMode" value="approve" ${s.claimMode === 'approve' ? 'checked' : ''}> כל הורה מחכה לאישור שלכם (הכי סגור)</label>
       </fieldset>
       <fieldset class="span2"><legend>שדות בכרטיס</legend>
         ${FIELD_DEFS.map(([k, l]) => `<label class="inline"><input type="checkbox" name="f_${k}" ${f[k] ? 'checked' : ''}> ${l}</label>`).join('')}
@@ -542,9 +663,24 @@ function fillAdmin(d = $('dialog.admin-dlg')) {
 }
 
 // ---------------- events ----------------
+const AUTH_MSG = {
+  'auth/invalid-credential': 'המייל או הסיסמה לא נכונים',
+  'auth/wrong-password': 'המייל או הסיסמה לא נכונים',
+  'auth/user-not-found': 'המייל או הסיסמה לא נכונים',
+  'auth/email-already-in-use': 'כבר יש חשבון עם המייל הזה. נסו כניסה, או שכחתי סיסמה',
+  'auth/weak-password': 'הסיסמה קצרה מדי (לפחות 6 תווים)',
+  'auth/invalid-email': 'כתובת המייל לא תקינה',
+  'auth/too-many-requests': 'יותר מדי ניסיונות. נסו שוב בעוד כמה דקות',
+  'auth/operation-not-allowed': 'כניסה עם סיסמה עוד לא הופעלה בהגדרות Firebase',
+  'auth/network-request-failed': 'אין חיבור לאינטרנט',
+};
 const guard = fn => async (...a) => {
   if (st.busy) return; st.busy = true;
-  try { await fn(...a); } catch (err) { console.error(err); toast('משהו השתבש: ' + (err.code || err.message || err)); } finally { st.busy = false; }
+  try { await fn(...a); } catch (err) {
+    console.error(err);
+    if (err.code === 'auth/popup-closed-by-user' || err.code === 'auth/cancelled-popup-request') return;
+    toast(AUTH_MSG[err.code] || 'משהו השתבש: ' + (err.code || err.message || err));
+  } finally { st.busy = false; }
 };
 
 document.addEventListener('input', e => {
@@ -565,13 +701,11 @@ document.addEventListener('input', e => {
 document.addEventListener('change', guard(async e => {
   const el = e.target, a = el.dataset.act;
   if (a === 'setrole') {
-    await api.setMember(st.dirId, el.dataset.email, { role: el.value }, st.user);
+    await api.setRole(st.dirId, el.dataset.email, el.value);
     toast('התפקיד עודכן');
   } else if (a === 'link' && el.value) {
     await api.linkParent(st.dirId, el.dataset.email, [el.value], true);
     fillAdmin();
-  } else if (el.name === 'role' && el.closest('[data-form="join"]')) {
-    el.closest('form').querySelector('.ifparent').hidden = el.value !== 'parent';
   }
 }));
 
@@ -580,6 +714,21 @@ const onAction = guard(async el => {
   const a = el.dataset.act, id = el.dataset.id;
   if (a === 'close') el.closest('dialog').close();
   else if (a === 'google') await api.signInGoogle();
+  else if (a === 'authmode') { st.authMode = el.dataset.mode; render(); }
+  else if (a === 'resetpw') {
+    const addr = ($('[data-form=pwauth] [name=email]')?.value || '').trim();
+    if (!addr) { toast('כתבו קודם את המייל בשדה שמעל'); return; }
+    await api.resetPassword(addr); toast('שלחנו מייל לאיפוס הסיסמה');
+  }
+  else if (a === 'verified') { await api.refreshUser(); if (st.user && !st.user.verified) toast('המייל עוד לא אומת. לחצו על הקישור במייל ונסו שוב'); }
+  else if (a === 'resendverify') { await api.resendVerification(); toast('שלחנו שוב'); }
+  else if (a === 'claimback') { const c = st.claim; st.claim = { step: 'name', role: c?.role || 'parent', first: c?.first || '', last: c?.last || '', yourname: c?.yourname || '' }; render(); }
+  else if (a === 'claimnotfound') { st.claim.step = 'approval'; st.claim.kid = null; st.claim.already = false; render(); }
+  else if (a === 'dismissapproved') { st.approved.splice(+el.dataset.i, 1); fillAdmin(); }
+  else if (a === 'copyinvite') {
+    const m = [...st.approved, ...st.members].find(x => x.email === el.dataset.email);
+    try { await navigator.clipboard.writeText(inviteText(m)); toast('ההודעה הועתקה'); } catch { prompt('ההודעה:', inviteText(m)); }
+  }
   else if (a === 'signout') await api.signOut();
   else if (a === 'cancelreq') await api.cancelRequest(st.dirId, st.user);
   else if (a === 'add') kidDialog(null);
@@ -692,15 +841,44 @@ document.addEventListener('submit', e => {
       if (await api.dirExists(slug)) { toast('הכתובת הזו כבר תפוסה'); return; }
       await api.createDir(slug, {
         title: v('title'), year: v('year'), school: v('school'), city: v('city'), color: 'sky', doodles: true,
-        settings: { joinMode: 'roster', fields: { birth: true, address: true, kidPhone: true, photo: true } },
+        settings: { joinMode: 'roster', claimMode: 'self', fields: { birth: true, address: true, kidPhone: true, photo: true } },
       }, st.user);
       location.href = `${CD.base}?d=${encodeURIComponent(slug)}${DEMO ? '&demo' : ''}`;
-    } else if (kind === 'join') {
-      const role = f.role.value === 'parent' ? 'parent' : 'viewer';
-      const kids = role === 'parent' ? [...f.querySelectorAll('[name=kid]:checked')].map(x => x.value) : [];
-      const newKid = role === 'parent' && v('nfirst') ? { first: v('nfirst'), last: v('nlast') } : null;
-      if (role === 'parent' && !kids.length && !newKid) { toast('בחרו ילד/ה מהרשימה, או כתבו שם'); return; }
-      await api.requestJoin(st.dirId, st.user, { role, kids, newKid, note: v('note') });
+    } else if (kind === 'pwauth') {
+      if (st.authMode === 'up') await api.signUpPassword(v('email'), f.elements.password.value);
+      else await api.signInPassword(v('email'), f.elements.password.value);
+    } else if (kind === 'claimname') {
+      const c = st.claim;
+      c.first = v('first'); c.last = v('last');
+      if (f.elements.yourname) c.yourname = v('yourname');
+      if (f.elements.role) c.role = f.elements.role.value;
+      c.matches = await api.findKids(st.dirId, c.first, c.last);
+      c.step = 'confirm'; render();
+    } else if (kind === 'claimconfirm') {
+      const c = st.claim;
+      c.kid = c.matches.find(m => m.id === f.elements.kid.value);
+      const asParent = st.member ? st.member.role === 'parent' : c.role === 'parent';
+      c.already = false;
+      if (asParent && claimOpen()) {
+        // First parent of a card: linked at once. The rules allow it only while the card has no parent yet.
+        st.openEditFor = c.kid.id;   // set first: the card can arrive before this call returns
+        try {
+          await api.claimKid(st.dirId, c.kid.id, { ...st.user, name: st.user.name || c.yourname }, !!st.member);
+          st.claim = null;
+          toast('הילד/ה קושר/ה אליכם ✓ אפשר להשלים את הפרטים');
+          return;
+        } catch (err) { st.openEditFor = null; if (err.code !== 'permission-denied') throw err; c.already = true; }
+      }
+      c.step = 'approval'; render();
+    } else if (kind === 'claimrequest') {
+      const c = st.claim, phone = v('phone');
+      if (phone && !phoneOk(phone)) { toast('המספר לא נראה תקין'); return; }
+      const role = (st.member ? st.member.role : c.role) === 'parent' ? 'parent' : 'viewer';
+      await api.requestJoin(st.dirId, { ...st.user, name: st.user.name || c.yourname }, {
+        role, kids: c.kid ? [c.kid.id] : [], kidLabels: c.kid ? [c.kid.label] : [],
+        newKid: c.kid ? null : { first: c.first, last: c.last }, note: sanitizeText(v('note')), phone,
+      });
+      st.claim = null;
     } else if (kind === 'kid') {
       // Print-clean every limited field before it is stored, not after it reaches a layout.
       if (cleanTextFields(f)) { toast('תווים שהדפוס לא מכיר הוסרו — בדקו ושמרו שוב'); return; }
@@ -712,7 +890,14 @@ document.addEventListener('submit', e => {
       if (f.elements.bookName && !data.bookName) data.bookName = `${data.first} ${data.last}`.trim();
       if (isAdmin() && f.elements.parentEmails) data.parentEmails = v('parentEmails').split(/[,\s]+/).map(s => s.toLowerCase()).filter(Boolean);
       let kidId = f.dataset.id;
-      if (kidId) await api.saveKid(st.dirId, kidId, data, st.user);
+      if (kidId) {
+        await api.saveKid(st.dirId, kidId, data, st.user);
+        // An email taken off the card must also leave that member's own list, or they would keep reading the class.
+        if (data.parentEmails) {
+          const before = st.kids.find(x => x.id === kidId)?.parentEmails || [];
+          for (const e of before.filter(e => !data.parentEmails.includes(e) && st.members.some(m => m.email === e))) await api.linkParent(st.dirId, e, [kidId], false);
+        }
+      }
       else {
         if (!isAdmin()) data.parentEmails = [st.user.email];
         kidId = api.newKidId(st.dirId);
@@ -725,11 +910,15 @@ document.addEventListener('submit', e => {
       const r = st.requests.find(x => x.id === f.dataset.id);
       const kids = [...f.querySelectorAll('[name=kid]:checked')].map(x => x.value);
       const mk = f.elements.mknew?.checked && r.newKid;
+      const role = f.role.value;
+      if (role !== 'admin' && !kids.length && !mk && !confirm('לא בחרת ילד/ה. בלי קישור לילד/ה המשתמש/ת לא יראה את הדף. לאשר בכל זאת?')) return;
       await api.approve(st.dirId, r, {
         role: f.role.value, kids,
         newKidId: mk ? api.newKidId(st.dirId) : null,
         newKid: mk ? { first: r.newKid.first, last: r.newKid.last, bookName: `${r.newKid.first} ${r.newKid.last}`.trim(), gender: '', birth: '', address: '', kidPhone: '', photo: '', babyPhoto: '', grade1Photo: '', parents: [], deleted: false } : null,
       }, st.user);
+      st.approved.unshift({ email: r.email, name: r.name || '', phone: r.phone || '',
+        kidNames: [...kids.map(id => { const k = st.kids.find(x => x.id === id); return k ? fullName(k) : ''; }), mk ? `${r.newKid.first} ${r.newKid.last}`.trim() : ''].filter(Boolean) });
       toast(`${r.name || r.email} אושר/ה ✓`);
       fillAdmin();
     } else if (kind === 'addmember') {
@@ -748,7 +937,7 @@ document.addEventListener('submit', e => {
       const fl = {}; for (const [k] of FIELD_DEFS) fl[k] = f.elements['f_' + k].checked;
       await api.updateDir(st.dirId, {
         title: v('title'), year: v('year'), school: v('school'), city: v('city'), color: f.color.value, doodles: f.doodles.checked,
-        settings: { joinMode: f.joinMode.value, fields: fl },
+        settings: { joinMode: f.joinMode.value, claimMode: f.claimMode.value, fields: fl },
       });
       toast('ההגדרות נשמרו ✓');
     }
