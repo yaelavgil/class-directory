@@ -19,15 +19,17 @@ const openFailMsg = f => isHeic(f)
   : 'לא הצלחנו לפתוח את הקובץ. נסו תמונה בפורמט JPG, PNG או WEBP.';
 
 // HEIC is what iPhones shoot. Phones hand over a JPEG when you pick from the gallery, but a HEIC file picked on a computer
-// does not open in Chrome or Firefox. Only then do we load a converter, once, pinned to an exact version and checked
-// against its hash, so a changed or tampered file simply does not run.
-const HEIC_LIB = { src: 'https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js', sri: 'sha384-OTofQ0MEeiSgh62havBcemCIK0gqj809wX6UA0uPISNMRnR6NZyCdGzX3SbLrgwL' };
+// does not open in Chrome or Firefox. Only then do we load a decoder (libheif-js, unmodified, LGPL-3.0, loaded as its own
+// file), once, pinned to an exact version and checked against its hash, so a changed or tampered file simply does not run.
+// (heic2any 0.0.4 was tried first: its libheif is too old for current iPhone files, "format not supported".)
+const HEIC_LIB = { src: 'https://cdn.jsdelivr.net/npm/libheif-js@1.23.7/libheif-wasm/libheif-bundle.js', sri: 'sha384-x9UvWia1cwXQ1bSGV24+ZOT7MoeR/up1MJPAiPzn19qQSowlk92cXyvr1MoeWVSd' };
 let heicLoading;
 const loadHeicLib = () => heicLoading ||= new Promise((res, rej) => {
-  if (window.heic2any) return res(window.heic2any);
+  const done = () => Promise.resolve(typeof window.libheif === 'function' ? window.libheif() : window.libheif).then(res, rej);
+  if (window.libheif) return done();
   const s = document.createElement('script');
   s.src = HEIC_LIB.src; s.integrity = HEIC_LIB.sri; s.crossOrigin = 'anonymous';
-  s.onload = () => res(window.heic2any); s.onerror = () => { heicLoading = null; rej(new Error('heic lib')); };
+  s.onload = done; s.onerror = () => { heicLoading = null; rej(new Error('heic lib')); };
   document.head.append(s);
 });
 // Looks at the file itself, not its name or type: a drag from Photos can arrive with no type at all.
@@ -40,8 +42,17 @@ export const isImageFile = f => !!f && (!f.type || f.type.startsWith('image/') |
 async function heicToJpegBlob(file) {
   const busy = document.createElement('div');
   busy.className = 'toast'; busy.textContent = 'ממירים תמונת iPhone…'; document.body.append(busy);
-  try { const out = await (await loadHeicLib())({ blob: file, toType: 'image/jpeg', quality: 0.85 }); return Array.isArray(out) ? out[0] : out; }
-  finally { busy.remove(); }
+  try {
+    const lib = await loadHeicLib();
+    const im = new lib.HeifDecoder().decode(new Uint8Array(await file.arrayBuffer()))[0];
+    if (!im) throw new Error('heic: no image');
+    const w = im.get_width(), h = im.get_height();   // libheif applies the rotation, so portrait photos come out upright
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const ctx = c.getContext('2d'), data = ctx.createImageData(w, h);
+    await new Promise((res, rej) => im.display(data, d => d ? res(d) : rej(new Error('heic: display'))));
+    ctx.putImageData(data, 0, 0);
+    return await new Promise((res, rej) => c.toBlob(b => b ? res(b) : rej(new Error('heic: encode')), 'image/jpeg', 0.9));
+  } finally { busy.remove(); }
 }
 
 // File/Blob/URL → downscaled JPEG data URL, so originals fit in a Firestore document.
