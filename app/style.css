@@ -399,3 +399,11 @@ dialog.admin-dlg{padding:0;width:min(680px,calc(100vw - 24px))}
 label .star{margin-inline-start:3px}
 .reqnote{margin:0;font-size:13px;color:var(--muted)}
 .reqnote .star{margin-inline:0 4px}
+
+/* Invite dialog: each button only opens an app or copies; nothing is sent from the page. */
+.invite-dlg .invite-opts{display:grid;gap:10px;margin:14px 0}
+.invite-dlg .btn{display:flex;align-items:center;justify-content:center;gap:10px;text-decoration:none;min-height:48px}
+.invite-dlg .btn svg{width:22px;height:22px}
+.invite-dlg .wa-btn{background:#1fa855;color:#fff;border-color:#1fa855}
+.invite-dlg .inline-url{display:grid;gap:4px;font-size:13px;color:var(--muted,#667)}
+.invite-dlg .inline-url input{font-size:14px;padding:8px 10px;border-radius:10px;border:1px solid var(--card-line,#d5dbea);background:#f6f8fd}

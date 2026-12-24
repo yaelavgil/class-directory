@@ -1053,10 +1053,24 @@ const onAction = guard(async el => {
     await api.removeMember(st.dirId, email, st.kids.filter(k => (k.parentEmails || []).includes(email)).map(k => k.id));
     fillAdmin();
   } else if (a === 'invite') {
-    const url = dirUrl(st.dirId);
-    const text = `הצטרפו לדף הקשר של ${classLabel(st.dir.title)}: ${url}`;
-    if (navigator.share) { try { await navigator.share({ title: `דף קשר · ${classLabel(st.dir.title)}`, text, url }); return; } catch {} }
-    try { await navigator.clipboard.writeText(url); toast('הקישור הועתק'); } catch { prompt('הקישור להזמנה:', url); }
+    // Nothing is sent from here: each button only opens the app (or copies), and the admin presses send herself.
+    const url = dirUrl(st.dirId), title = classLabel(st.dir.title);
+    const text = `הצטרפו לדף הקשר של ${title}: ${url}`;
+    const d = openDialog(`<header class="dlg-head"><h2>קישור להזמנה</h2><p class="hint">${esc(title)}</p></header>
+      <p class="lines hint">בוחרים איך לשלוח.<br>ההודעה נפתחת מוכנה, ואת לוחצת שליחה.</p>
+      <div class="invite-opts">
+        <a class="btn wa-btn" href="https://wa.me/?text=${encodeURIComponent(text)}" target="_blank" rel="noopener">${I.wa}<span>שליחה בוואטסאפ</span></a>
+        <a class="btn ghost" href="mailto:?subject=${encodeURIComponent(`דף קשר · ${title}`)}&body=${encodeURIComponent(text)}">✉️ <span>שליחה במייל</span></a>
+        <button class="btn ghost" data-act="invitecopy" data-url="${esc(url)}">📋 <span>העתקת הקישור</span></button>
+        ${navigator.share ? `<button class="btn ghost" data-act="inviteshare">↗ <span>אפשרויות נוספות</span></button>` : ''}
+      </div>
+      <label class="inline-url">הקישור<input readonly dir="ltr" value="${esc(url)}" onfocus="this.select()"></label>`, 'invite-dlg');
+    d._text = text; d._url = url;
+  } else if (a === 'invitecopy') {
+    try { await navigator.clipboard.writeText(el.dataset.url); toast('הקישור הועתק ✓'); } catch { toast('אפשר לסמן את הקישור ולהעתיק ידנית'); }
+  } else if (a === 'inviteshare') {
+    const d = el.closest('dialog');
+    try { await navigator.share({ title: `דף קשר · ${classLabel(st.dir.title)}`, text: d._text, url: d._url }); } catch {}
   }
 });
 document.addEventListener('click', e => {
