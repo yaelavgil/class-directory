@@ -146,10 +146,10 @@ export const api = {
   async claimKid(id, kidId, u, hasMember) {
     const k = S.kids[id][kidId], cm = S.dirs[id].settings?.claimMode || 'self';
     if (S.blocked[id]?.[u.email]) throw authErr('permission-denied');
-    if (!k || k.deleted || k.noSelfClaim || (k.parentEmails || []).length || cm !== 'self') throw authErr('permission-denied');
+    if (!k || k.deleted || k.noSelfClaim || (k.parentEmails || []).length >= 4 || (k.parentEmails || []).includes(u.email) || cm !== 'self') throw authErr('permission-denied');
     const m = S.members[id][u.email];
     if (m && (m.role !== 'parent' || (m.kids || []).length)) throw authErr('permission-denied');   // self-link is for one child, by a parent
-    Object.assign(k, { parentEmails: [u.email], verified: true, verifiedAt: new Date().toISOString(), verifiedBy: u.email });
+    Object.assign(k, { parentEmails: [...(k.parentEmails || []), u.email], verified: true, verifiedAt: new Date().toISOString(), verifiedBy: u.email });
     if (m) m.kids = [...(m.kids || []), kidId];
     else S.members[id][u.email] = { email: u.email, name: u.name || '', role: 'parent', kids: [kidId], self: true, addedAt: Date.now() };
     fire();

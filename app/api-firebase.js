@@ -169,11 +169,11 @@ export const api = {
     for (let i = 0; i < ops.length; i += 400) { const b = writeBatch(db); ops.slice(i, i + 400).forEach(f => f(b)); await b.commit(); }
     return ops.length;
   },
-  // Self-service link: the first parent of a card with no parent yet. The rules accept it only as this exact pair of writes.
+  // Self-service link: add me as a parent of the card. The rules accept it only as this exact pair of writes (card gains exactly me + my member doc).
   async claimKid(id, kidId, me, hasMember) {
     const b = writeBatch(db);
     // Confirming "this is my child" also counts as verifying the card (verified/verifiedBy are checked by the rules).
-    b.update(doc(db, 'dirs', id, 'kids', kidId), { parentEmails: [me.email], verified: true, verifiedAt: new Date().toISOString(), verifiedBy: me.email });
+    b.update(doc(db, 'dirs', id, 'kids', kidId), { parentEmails: arrayUnion(me.email), verified: true, verifiedAt: new Date().toISOString(), verifiedBy: me.email });
     const mref = doc(db, 'dirs', id, 'members', me.email);
     if (hasMember) b.update(mref, { kids: arrayUnion(kidId) });
     else b.set(mref, { email: me.email, name: me.name || '', role: 'parent', kids: [kidId], addedAt: serverTimestamp(), addedBy: me.email, self: true });

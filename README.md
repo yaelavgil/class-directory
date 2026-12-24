@@ -8,8 +8,10 @@ Live: https://yaelavgil.github.io/class-directory/
 
 - **No data in this repo.** Everything lives in Firestore (`class-directory-20a3b`, me-west1) behind `firestore.rules`.
 - Sign-in: Google, email + password (the address must be verified), or an email link.
-- First sign-in: the parent types the child's name, sees the match and confirms. The first parent of a card is linked at once
-  (`claimKid`); a second parent, a child, or a name that is not found becomes a request that an admin approves, and the admin
+- First sign-in: the parent types the child's name, sees the match and confirms. Any signed-in parent with the link is linked at once
+  (`claimKid`: adds them to the card's `parentEmails`, up to 4), a second parent included (Yael's decision, 24.12.2026: an unwanted
+  joiner is removed by hand from the "recently joined" tab). A child, a name that is not found, or a card an admin unlinked someone from
+  becomes a request that an admin approves, and the admin
   then sends the invitation by hand (WhatsApp / email buttons — no automatic sending, because there is no Blaze plan).
 - Only admins and members tied to a child (`members/{me}.kids` not empty) can read the cards. Parents edit only their own child.
 - A parent whose child is not on the list can add them: the full form (details + photo) goes to the admins as a request (`newKid` on the request, 480px crop only); nothing is created until an admin approves. Photos: camera/gallery/file/drag/paste; JPEG/PNG/WEBP/GIF/AVIF open natively; iPhone HEIC/HEIF (which Chrome and Firefox cannot open) is decoded in the browser by `libheif-js@1.23.7` (LGPL-3.0, unmodified), loaded lazily from jsDelivr and pinned by SRI hash. `heic2any` was tried first and rejects current iPhone files.

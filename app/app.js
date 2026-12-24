@@ -342,7 +342,7 @@ function claimView() {
 
   if (c.step === 'approval') {
     const why = !c.kid ? 'השם לא נמצא ברשימה.<br>מנהלי הדף יבדקו ויוסיפו.'
-      : c.already ? 'לילד/ה הזה כבר מקושר הורה.<br>הצטרפות כהורה נוסף מאושרת על ידי מנהלי הדף.'
+      : c.already ? 'לא הצלחנו לקשר אותך אוטומטית לילד/ה הזה.<br>מנהלי הדף יבדקו ויאשרו.'
       : c.role !== 'parent' || (st.member && st.member.role !== 'parent') ? 'הצטרפות של ילד/ה מאושרת על ידי מנהלי הדף.'
       : 'בדף הזה כל הצטרפות מאושרת על ידי מנהלי הדף.';
     const who = c.kid ? c.kid.label : `${c.first} ${c.last}`.trim();
@@ -806,7 +806,7 @@ function fillAdmin(d = $('dialog.admin-dlg')) {
         <label class="opt"><input type="radio" name="joinMode" value="admin" ${s.joinMode === 'admin' ? 'checked' : ''}><span><b>רק מנהלים</b><small>אף אחד אחר לא מוסיף כרטיסים.</small></span></label>
       </fieldset>
       <fieldset class="span2 optset"><legend>איך הורה מתחבר לילד/ה שלו</legend>
-        <label class="opt"><input type="radio" name="claimMode" value="self" ${(s.claimMode || 'self') === 'self' ? 'checked' : ''}><span><b>הורה ראשון מתחבר לבד</b><small>בוחר את הילד/ה, מאשר, ומקושר מיד.<br>הורה נוסף לאותו ילד/ה מחכה לאישור שלכם.</small></span></label>
+        <label class="opt"><input type="radio" name="claimMode" value="self" ${(s.claimMode || 'self') === 'self' ? 'checked' : ''}><span><b>כל מי שיש לו את הקישור מתחבר לבד</b><small>בוחר את הילד/ה, מאשר, ומקושר מיד, גם הורה שני.<br>אם נכנס מישהו שלא אמור, מסירים אותו בלשונית ״הצטרפו לאחרונה״.</small></span></label>
         <label class="opt"><input type="radio" name="claimMode" value="approve" ${s.claimMode === 'approve' ? 'checked' : ''}><span><b>כל הורה מחכה לאישור (הכי סגור)</b><small>שום קישור לא נוצר בלי אישור שלכם.</small></span></label>
       </fieldset>
       <fieldset class="span2 optset"><legend>שדות בכרטיס</legend><div class="checks">

@@ -49,7 +49,7 @@ await t('legacy roster not readable by a stranger', () => assertFails(getDoc(doc
 // ---- self-link (first parent) ----
 const claim = (db, email, kid, extra = {}) => {
   const b = writeBatch(db);
-  b.update(doc(db, ...path('kids', kid)), { parentEmails: [email] });
+  b.update(doc(db, ...path('kids', kid)), { parentEmails: arrayUnion(email) });
   b.set(doc(db, ...path('members', email)), { email, name: 'n', role: 'parent', kids: [kid], addedBy: email, addedAt: new Date(), self: true, ...extra });
   return b.commit();
 };
@@ -60,7 +60,14 @@ await t('...and can edit that card, but not parentEmails', async () => {
   await assertSucceeds(updateDoc(doc(db, ...path('kids', 'k2')), { address: 'x' }));
   await assertFails(updateDoc(doc(db, ...path('kids', 'k2')), { parentEmails: ['new@x.com', 'other@x.com'] }));
 });
-await t('cannot link to a card that already has a parent', () => assertFails(claim(who('new@x.com'), 'new@x.com', 'k1')));
+await t('a second parent may link themself to a card that already has one (by design)', () => assertSucceeds(claim(who('new@x.com'), 'new@x.com', 'k1')));
+await t('cannot add someone else as a parent', () => {
+  const db = who('new@x.com'), b = writeBatch(db);
+  b.update(doc(db, ...path('kids', 'k2')), { parentEmails: arrayUnion('other@x.com') });
+  b.set(doc(db, ...path('members', 'new@x.com')), { email: 'new@x.com', name: 'n', role: 'parent', kids: ['k2'], addedBy: 'new@x.com', addedAt: new Date(), self: true });
+  return assertFails(b.commit());
+});
+await t('cannot link twice to the same card', () => assertFails(claim(who('p1@x.com'), 'p1@x.com', 'k1')));
 await t('cannot link to a deleted card', () => assertFails(claim(who('new@x.com'), 'new@x.com', 'k3')));
 await t('admin cannot demote themself', () => assertFails(updateDoc(doc(who('admin@x.com'), ...path('members', 'admin@x.com')), { role: 'viewer' })));
 await t('admin cannot delete their own membership', () => assertFails(deleteDoc(doc(who('admin@x.com'), ...path('members', 'admin@x.com')))));
