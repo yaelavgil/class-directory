@@ -666,7 +666,7 @@ function kidDialog(k, opts = {}) {
       ${asReq && !newKidSelf() ? `<label>הנייד שלכם<input name="reqphone" type="tel" dir="ltr" placeholder="05X-XXXXXXX"><small class="hint">כדי שהמנהלת תשלח לכם את הקישור בוואטסאפ.</small></label>` : ''}
       <div class="dlg-actions">
         <button class="btn">${asReq ? (newKidSelf() ? 'הוספה' : 'שליחה לאישור') : 'שמירה'}</button>
-        ${isNew ? '' : `<button type="button" class="btn ghost danger" data-act="softdel" data-id="${k.id}">מחיקת הכרטיס</button>`}
+        ${isNew ? '' : `<button type="button" class="btn ghost danger" data-act="softdel" data-id="${k.id}">${isAdmin() ? 'הסרה מהכיתה (ילד/ה עזב/ה)' : 'מחיקת הכרטיס'}</button>`}
       </div>
     </form>`, 'kid-dlg');
   d._pRow = pRow;
@@ -1026,10 +1026,18 @@ const onAction = guard(async el => {
   }
   else if (a === 'softdel') {
     const k = st.kids.find(x => x.id === id);
-    if (!confirm(`למחוק את הכרטיס של ${fullName(k)}? ${isAdmin() ? 'אפשר לשחזר מסל המחזור.' : 'מנהלי הדף יוכלו לשחזר אותו.'}`)) return;
+    const mine = (k.parentEmails || []);
+    if (isAdmin()) {
+      // A child who left the class: the card goes to the trash (kept, so it can come back), and the parents tied only to it lose access to the class.
+      if (!confirm(`להסיר את ${fullName(k)} מהכיתה?\n${mine.length ? `ההורים המקושרים לכרטיס (${mine.length}) יאבדו גישה לדף, אלא אם הם מקושרים גם לילד/ה אחר/ת.\n` : ''}הכרטיס נשמר בסל המחזור ואפשר לשחזר אותו.`)) return;
+      for (const e of mine) if (st.members.some(m => m.email === e)) await api.linkParent(st.dirId, e, [id], false);
+      await api.saveKid(st.dirId, id, { deleted: true, deletedAt: new Date().toISOString(), deletedBy: st.user.email, parentEmails: [] }, st.user);
+      el.closest('dialog').close(); toast('הילד/ה הוסר/ה מהכיתה. הכרטיס בסל המחזור'); return;
+    }
+    if (!confirm(`למחוק את הכרטיס של ${fullName(k)}? מנהלי הדף יוכלו לשחזר אותו.`)) return;
     await api.saveKid(st.dirId, id, { deleted: true, deletedAt: new Date().toISOString(), deletedBy: st.user.email }, st.user);
     el.closest('dialog').close(); toast('הכרטיס הועבר לסל המחזור');
-  } else if (a === 'restore') { await api.saveKid(st.dirId, id, { deleted: false }, st.user); fillAdmin(); toast('שוחזר'); }
+  } else if (a === 'restore') { await api.saveKid(st.dirId, id, { deleted: false, noSelfClaim: false }, st.user); fillAdmin(); toast('שוחזר. ההורים יכולים להתחבר שוב'); }
   else if (a === 'harddel') {
     if (!confirm('מחיקה לצמיתות, בלי אפשרות לשחזר. להמשיך?')) return;
     await api.hardDeleteKid(st.dirId, id); fillAdmin();
