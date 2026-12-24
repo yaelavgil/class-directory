@@ -103,7 +103,7 @@ const I = {
 
 const DOODLE_BASE = 'https://static.wixstatic.com/media/';
 const DOODLES = [
-  ['e9f644_0b5a366d6e6f44a0a369aa5efb92fedf~mv2.png', 'left:-1%;top:4%;width:150px;--r:-8deg'],
+  ['e9f644_0b5a366d6e6f44a0a369aa5efb92fedf~mv2.png', 'left:0;top:4%;width:150px;--r:-8deg'],
   ['e9f644_c50eabc9ad394f1cac7bc3b51e7f8f7e~mv2.png', 'left:14%;top:2%;width:140px;--r:-12deg'],
   ['e9f644_7d76e79249304d8cb5ebb35ae61bbd0e~mv2.png', 'left:10%;top:18%;width:56px'],
   ['e9f644_1f8f9a75f1904d6e82571279a22d4fc3~mv2.png', 'right:1%;top:6%;width:110px'],
@@ -116,7 +116,7 @@ const DOODLES = [
   ['e9f644_104e8c0c6547458ba90cdf3929bd5072~mv2.png', 'left:3%;top:90%;width:90px'],
 ];
 const doodlesHtml = () => `<div class="doodles" aria-hidden="true">${DOODLES.map(([f, st]) =>
-  `<img src="${DOODLE_BASE}${f}/v1/fill/w_300,h_300,al_c,q_85/d.png" style="${st}" alt="" loading="lazy">`).join('')}</div>`;
+  `<img src="${DOODLE_BASE}${f}" style="${st}" alt="" loading="lazy">`).join('')}</div>`;
 
 // ---------------- state ----------------
 const st = {
