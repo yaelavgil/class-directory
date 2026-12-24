@@ -11,7 +11,8 @@ import {
 } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 import { FIREBASE_CONFIG } from './config.js';
 import { PHOTO_SLOTS, slotField } from './slots.js';
-import { typedKeys } from './names.js';
+// loaded with the same ?v= as this file, so a deploy never pairs a new backend with a cached names.js
+const { typedKeys, NAMES_KEY } = await import('./names.js' + new URL(import.meta.url).search);
 
 const app = initializeApp(FIREBASE_CONFIG);
 const auth = getAuth(app);
@@ -145,12 +146,16 @@ export const api = {
   async findKids(id, first, last) {
     const out = [];
     for (const key of await typedKeys(id, first, last)) {
-      try {
-        const s = await getDoc(doc(db, 'dirs', id, 'lookup', key));
-        for (const k of s.data()?.kids || []) if (!out.some(o => o.id === k.id)) out.push(k);
-      } catch (err) { console.warn(err); }
+      // Errors are NOT swallowed: "the index is not available" must not look like "no such child".
+      const s = await getDoc(doc(db, 'dirs', id, 'lookup', key));
+      for (const k of s.data()?.kids || []) if (!out.some(o => o.id === k.id)) out.push(k);
     }
     return out;
+  },
+  // Names for the type-ahead (dirs/{d}/lookup/_names). null = the index has not been built yet.
+  async nameIndex(id) {
+    const s = await getDoc(doc(db, 'dirs', id, 'lookup', NAMES_KEY));
+    return s.exists() ? s.data().kids || [] : null;
   },
   // Admin: keep the lookup in step with the cards. map: key -> [{id,label}].
   async syncLookup(id, map) {

@@ -43,5 +43,27 @@ export async function buildLookup(dirId, kids) {
     map.get(key).push({ id: k.id, label: `${k.first || ''} ${k.last || ''}`.trim(), parents });
   }
   for (const list of map.values()) list.sort((a, b) => a.id.localeCompare(b.id));
+  // Type-ahead index: names only (no parents, no contact details) and the card id. Stored under a key no name can hash to
+  // ("_names"), readable one document at a time by any signed-in, unblocked person, exactly like the other entries.
+  map.set(NAMES_KEY, kids.filter(k => k.first || k.last).map(k => ({ id: k.id, first: k.first || '', last: k.last || '' })).sort((a, b) => a.id.localeCompare(b.id)));
   return map;
+}
+
+export const NAMES_KEY = '_names';
+
+// For searching only (not for the hash keys): final letters folded to their regular forms, so "אבגיל" typed mid-word still matches.
+const fold = s => normName(s).replace(/ך/g, 'כ').replace(/ם/g, 'מ').replace(/ן/g, 'נ').replace(/ף/g, 'פ').replace(/ץ/g, 'צ');
+
+// Children whose name contains what was typed, in either order ("גור אבגיל" and "אבגיל גור" both work). Needs two letters.
+export function searchNames(list, text, max = 8) {
+  const q = fold(text);
+  if (q.length < 2) return [];
+  const hits = [];
+  for (const k of list || []) {
+    const a = fold(k.first) + fold(k.last), b = fold(k.last) + fold(k.first);
+    const ia = a.indexOf(q), ib = b.indexOf(q);
+    if (ia < 0 && ib < 0) continue;
+    hits.push({ k, rank: Math.min(ia < 0 ? 99 : ia, ib < 0 ? 99 : ib) });
+  }
+  return hits.sort((x, y) => x.rank - y.rank || (x.k.first + x.k.last).localeCompare(y.k.first + y.k.last, 'he')).slice(0, max).map(h => h.k);
 }

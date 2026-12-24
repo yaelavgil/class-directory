@@ -1,7 +1,8 @@
 // In-memory backend for local preview (?demo). Same interface as api-firebase.js.
 // A persona switcher picks who is "signed in", so every role can be tried without real accounts.
 import { PHOTO_SLOTS, slotField } from './slots.js';
-import { typedKeys, buildLookup } from './names.js';
+// loaded with the same ?v= as this file, so a deploy never pairs a new backend with a cached names.js
+const { typedKeys, buildLookup, NAMES_KEY } = await import('./names.js' + new URL(import.meta.url).search);
 
 const subs = new Set();
 const fire = () => subs.forEach(f => f());
@@ -104,7 +105,7 @@ export const api = {
     S.members[id][addr] = { email: addr, kids: [], ...(S.members[id][addr] || {}), ...clone(data) };
     fire();
   },
-  async setRole(id, addr, role) { S.members[id][addr].role = role; fire(); },
+  async setRole(id, addr, role) { if (addr === me()) throw authErr('permission-denied'); S.members[id][addr].role = role; fire(); },
   async linkParent(id, addr, kidIds, linked) {
     for (const k of kidIds) {
       const pe = new Set(S.kids[id][k].parentEmails || []);
@@ -139,6 +140,7 @@ export const api = {
     for (const key of await typedKeys(id, first, last)) for (const k of S.lookup[id]?.get(key) || []) if (!out.some(o => o.id === k.id)) out.push(clone(k));
     return out;
   },
+  async nameIndex(id) { if (S.blocked[id]?.[me()]) throw authErr('permission-denied'); return clone(S.lookup[id]?.get(NAMES_KEY) || null); },
   async syncLookup(id, map) { S.lookup[id] = map; return 0; },
   // Same rule as firestore.rules: only a card with no parent yet can be claimed; anything else is permission-denied.
   async claimKid(id, kidId, u, hasMember) {

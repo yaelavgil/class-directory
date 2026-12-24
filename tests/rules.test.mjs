@@ -7,7 +7,7 @@
 // so the first run may need small fixes to the harness — the scenarios are the point.
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
 import { readFileSync } from 'node:fs';
-import { doc, getDoc, getDocs, setDoc, updateDoc, collection, writeBatch, arrayUnion } from 'firebase/firestore';
+import { doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, collection, writeBatch, arrayUnion } from 'firebase/firestore';
 
 const D = 'c1';
 const env = await initializeTestEnvironment({ projectId: 'demo-cd', firestore: { rules: readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8') } });
@@ -62,6 +62,9 @@ await t('...and can edit that card, but not parentEmails', async () => {
 });
 await t('cannot link to a card that already has a parent', () => assertFails(claim(who('new@x.com'), 'new@x.com', 'k1')));
 await t('cannot link to a deleted card', () => assertFails(claim(who('new@x.com'), 'new@x.com', 'k3')));
+await t('admin cannot demote themself', () => assertFails(updateDoc(doc(who('admin@x.com'), ...path('members', 'admin@x.com')), { role: 'viewer' })));
+await t('admin cannot delete their own membership', () => assertFails(deleteDoc(doc(who('admin@x.com'), ...path('members', 'admin@x.com')))));
+await t('admin can still change someone else\'s role', () => assertSucceeds(updateDoc(doc(who('admin@x.com'), ...path('members', 'p1@x.com')), { role: 'viewer' })));
 await t('cannot link as admin', () => assertFails(claim(who('new@x.com'), 'new@x.com', 'k2', { role: 'admin' })));
 await t('cannot link two cards at once', () => assertFails(claim(who('new@x.com'), 'new@x.com', 'k2', { kids: ['k2', 'k1'] })));
 await t('cannot link someone else', () => assertFails(claim(who('new@x.com'), 'other@x.com', 'k2')));

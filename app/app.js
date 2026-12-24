@@ -18,8 +18,9 @@ if (useMock) { mock = await mod('./api-mock.js'); await mock.seedMock(DEMO_DIR);
 
 const { openViewer, openCropper, pickImage, shrinkDataUrl } = await mod('./photo.js');
 const { wireTextFields, cleanTextFields, sanitizeText } = await mod('./text.js');
+const { buildLookup, searchNames } = await mod('./names.js');
+const { DOODLE_SETS, cleanBg, resolveDoodles, doodlesHtml } = await mod('./doodles.js');
 import { PHOTO_SLOTS, THUMB } from './slots.js';
-import { buildLookup } from './names.js';
 
 // ---------------- helpers ----------------
 const $ = (s, el = document) => el.querySelector(s);
@@ -50,6 +51,8 @@ const mapsUrl = (addr, city) => {
 const classLabel = t => (t || '').startsWith('כיתה') ? t : `כיתה ${t || ''}`;
 const fullName = k => `${k.first || ''} ${k.last || ''}`.trim();
 const byName = (a, b) => (a.last || '').localeCompare(b.last || '', 'he') || (a.first || '').localeCompare(b.first || '', 'he');
+// Copy is written one sentence per line: each argument is a sentence and starts a new line.
+const lines = (...t) => `<p class="lines">${t.filter(Boolean).join('<br>')}</p>`;
 const ROLE_HE = { admin: 'מנהל/ת', parent: 'הורה', viewer: 'צפייה' };
 const COLORS = { sky: 'תכלת', pink: 'ורוד', mint: 'מנטה', sand: 'חול', lilac: 'לילך' };
 // Card fields a directory can switch off. Every one defaults to on, including for directories
@@ -101,23 +104,6 @@ const I = {
   wa: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8a9.2 9.2 0 0 0-7.9 13.9L3 21l4.4-1.1A9.2 9.2 0 1 0 12 2.8z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M8.7 7.6c.3-.6.6-.6.9-.6h.6c.2 0 .4 0 .6.5l.8 1.9c.1.2.1.4 0 .6l-.5.7c-.1.2-.2.3 0 .6a6.6 6.6 0 0 0 3 2.6c.3.1.4.1.6-.1l.7-.9c.2-.2.4-.2.6-.1l1.8.9c.3.1.4.2.4.4 0 .5-.2 1.3-.9 1.8-.6.5-1.7.6-2.7.2a10.7 10.7 0 0 1-5.6-4.9c-.7-1.3-.6-2.5-.3-3.6z" fill="currentColor"/></svg>`,
   edit: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>`,
 };
-
-const DOODLE_BASE = 'https://static.wixstatic.com/media/';
-const DOODLES = [
-  ['e9f644_0b5a366d6e6f44a0a369aa5efb92fedf~mv2.png', 'left:0;top:4%;width:150px;--r:-8deg'],
-  ['e9f644_c50eabc9ad394f1cac7bc3b51e7f8f7e~mv2.png', 'left:14%;top:2%;width:140px;--r:-12deg'],
-  ['e9f644_7d76e79249304d8cb5ebb35ae61bbd0e~mv2.png', 'left:10%;top:18%;width:56px'],
-  ['e9f644_1f8f9a75f1904d6e82571279a22d4fc3~mv2.png', 'right:1%;top:6%;width:110px'],
-  ['e9f644_374dafe748c644fb9046269908f60053~mv2.png', 'right:13%;top:16%;width:80px'],
-  ['e9f644_3385851639fa491e9481047c0ef10179~mv2.png', 'left:1%;top:44%;width:96px'],
-  ['e9f644_fcd6e348d35a4edcb521c188c9eac744~mv2.png', 'right:2%;top:40%;width:70px'],
-  ['e9f644_32c7ff9891b14c7da8e9db129a10cfaa~mv2.png', 'left:0;top:70%;width:130px'],
-  ['e9f644_732241fa16074f14a2fa542ebe3849d7~mv2.png', 'right:4%;top:66%;width:90px'],
-  ['e9f644_ed9670ef7dbc4862a8c3de8d986e6fa8~mv2.png', 'right:0;top:84%;width:70px;--r:14deg'],
-  ['e9f644_104e8c0c6547458ba90cdf3929bd5072~mv2.png', 'left:3%;top:90%;width:90px'],
-];
-const doodlesHtml = () => `<div class="doodles" aria-hidden="true">${DOODLES.map(([f, st]) =>
-  `<img src="${DOODLE_BASE}${f}" style="${st}" alt="" loading="lazy">`).join('')}</div>`;
 
 // ---------------- state ----------------
 const st = {
@@ -236,7 +222,8 @@ function render() {
   root.innerHTML = shell(dirView(), true);
 }
 
-const shell = (inner, wide = false) => `${st.dir?.doodles !== false ? doodlesHtml() : ''}<main class="wrap ${wide ? 'wide' : ''}">${inner}</main>`;
+const bgOff = () => st.bgDraft ? st.bgDraft.off : st.dir?.doodles === false;
+const shell = (inner, wide = false) => `${st.dir && !bgOff() ? doodlesHtml(st.bgDraft || st.dir.bg, !!st.bgDraft, st.bgDraft?.sel) : (st.dir ? '' : doodlesHtml(null))}<main class="wrap ${wide ? 'wide' : ''}">${inner}</main>`;
 
 const titleBlock = () => st.dir ? `
   <header class="hero">
@@ -250,7 +237,7 @@ function gateView() {
   return `${titleBlock()}
   <section class="panel gate">
     <h2>${up ? 'יצירת חשבון' : 'כניסה לדף הקשר'}</h2>
-    <p>הדף פתוח רק להורים ולילדי הכיתה. בכניסה הראשונה תתבקשו לבחור את הילד/ה שלכם.</p>
+    ${lines('הדף פתוח רק להורים ולילדי הכיתה.', 'בכניסה הראשונה תבחרו את הילד/ה שלכם.')}
     <button class="btn google" data-act="google"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M22.5 12.3c0-.8-.1-1.5-.2-2.2H12v4.2h5.9a5 5 0 0 1-2.2 3.3v2.7h3.5c2.1-1.9 3.3-4.7 3.3-8z"/><path fill="#34A853" d="M12 23c3 0 5.4-1 7.2-2.7l-3.5-2.7c-1 .7-2.2 1.1-3.7 1.1-2.9 0-5.3-1.9-6.2-4.5H2.2v2.8A11 11 0 0 0 12 23z"/><path fill="#FBBC05" d="M5.8 14.2a6.6 6.6 0 0 1 0-4.3V7.1H2.2a11 11 0 0 0 0 9.9z"/><path fill="#EA4335" d="M12 5.4c1.6 0 3.1.6 4.2 1.7l3.1-3.1A11 11 0 0 0 2.2 7.1l3.6 2.8C6.7 7.3 9.1 5.4 12 5.4z"/></svg> כניסה עם Google</button>
     <div class="or"><span>או עם מייל וסיסמה</span></div>
     <form class="pwform" data-form="pwauth">
@@ -261,7 +248,7 @@ function gateView() {
     <p class="hint">${up
       ? `כבר יש חשבון? <button class="link" data-act="authmode" data-mode="in">כניסה</button>`
       : `פעם ראשונה? <button class="link" data-act="authmode" data-mode="up">יצירת חשבון</button> · <button class="link" data-act="resetpw">שכחתי סיסמה</button>`}</p>
-    ${up ? `<p class="hint">נשלח אליכם מייל עם קישור לאימות הכתובת. בלי האימות אי אפשר להיכנס.</p>` : ''}
+    ${up ? `<p class="lines hint">נשלח אליכם מייל עם קישור לאימות הכתובת.<br>בלי האימות אי אפשר להיכנס.</p>` : ''}
     <details class="alt"><summary>אפשר גם בלי סיסמה: קישור כניסה במייל</summary>
       <form class="pwform" data-form="emaillink">
         <input type="email" name="email" required placeholder="כתובת מייל" autocomplete="email" dir="ltr">
@@ -276,11 +263,10 @@ function verifyView() {
   return `${titleBlock()}${userBar()}
   <section class="panel">
     <h2>עוד צעד קטן: אימות המייל</h2>
-    <p>שלחנו מייל אל <b dir="ltr">${esc(st.user.email)}</b>.</p>
-    <p>לוחצים על הקישור שבמייל, וחוזרים לכאן.</p>
+    ${lines(`שלחנו מייל אל <b dir="ltr">${esc(st.user.email)}</b>.`, 'לוחצים על הקישור שבמייל, וחוזרים לכאן.')}
     <button class="btn" data-act="verified">אימתתי, להמשיך</button>
     <button class="btn ghost" data-act="resendverify">שלחו לי שוב</button>
-    <p class="hint">לא רואים? כדאי לבדוק בספאם. הכתובת לא נכונה? יציאה ואז יצירת חשבון מחדש.</p>
+    <p class="lines hint">לא רואים? כדאי לבדוק בספאם.<br>הכתובת לא נכונה? יוצאים ויוצרים חשבון מחדש.</p>
   </section>`;
 }
 
@@ -319,56 +305,54 @@ function claimView() {
     const names = [...(r.kidLabels || []), r.newKid ? `${r.newKid.first} ${r.newKid.last}`.trim() : ''].filter(Boolean);
     return `${titleBlock()}${userBar()}
     <section class="panel">
-      <h2>הבקשה נשלחה ✓</h2>
-      <p>מנהלי הדף יאשרו אותך בקרוב.</p>
-      <p>אחרי האישור תקבלו מהם קישור בוואטסאפ או במייל, והדף ייפתח כאן גם אם תחזרו אליו בעצמכם.</p>
-      <p class="muted">${r.role === 'parent' ? `ביקשת להצטרף כהורה של ${esc(names.join(', ') || '…')}` : `ביקשת להצטרף כילד/ה: ${esc(names.join(', ') || '…')}`}</p>
+      <h2><span class="ico ok">✓</span>הבקשה נשלחה</h2>
+      ${lines('מנהלי הדף יאשרו אותך בקרוב.', 'אחרי האישור תקבלו קישור בוואטסאפ או במייל.', 'הדף ייפתח גם אם תחזרו אליו בעצמכם.')}
+      <p class="chosen">${r.role === 'parent' ? `ביקשת להצטרף כהורה של ${esc(names.join(', ') || '…')}` : `ביקשת להצטרף כילד/ה: ${esc(names.join(', ') || '…')}`}</p>
       <button class="btn ghost" data-act="cancelreq">ביטול הבקשה</button>
     </section>`;
   }
   if (st.blocked) return `${titleBlock()}${userBar()}
-    <section class="panel"><h2>אין גישה לדף עם החשבון הזה</h2>
-      <p>הכתובת <b dir="ltr">${esc(st.user.email)}</b> לא יכולה להצטרף לדף הזה.</p>
-      <p class="muted">אם זו טעות, אפשר לפנות למנהלת הדף.</p></section>`;
+    <section class="panel"><h2><span class="ico no">!</span>אין גישה לדף</h2>
+      ${lines(`הכתובת <b dir="ltr">${esc(st.user.email)}</b> לא יכולה להצטרף לדף הזה.`, 'אם זו טעות, אפשר לפנות למנהלת הדף.')}</section>`;
   const c = st.claim || (st.claim = { step: 'name', role: 'parent', first: '', last: '', yourname: st.user.name || '' });
-  const intro = st.member ? `<p class="ok">החשבון שלך אושר, אבל הוא עוד לא מקושר לילד/ה. בלי קישור אי אפשר לראות את הדף.</p>` : '';
+  const intro = st.member ? `<p class="ok lines">החשבון שלך אושר, אבל עוד לא מקושר לילד/ה.<br>בלי קישור אי אפשר לראות את הדף.</p>` : '';
 
   if (c.step === 'confirm') {
     if (!c.matches.length) return `${titleBlock()}${userBar()}
       <section class="panel">
-        <h2>${esc(`${c.first} ${c.last}`.trim())} עוד לא מופיע/ה בדף הקשר</h2>
-        ${c.role === 'parent' ? `<p>להוסיף את הילד/ה? תוכלו למלא את כל הפרטים, כולל תמונה, והמנהלת תאשר.</p>
-          <button class="btn" data-act="claimaddkid">כן, להוסיף את הילד/ה</button>
-          <button class="btn ghost" data-act="claimback">לא, אולי האיות שונה. נסו שוב</button>`
-        : `<p>בדקו את האיות (שם פרטי ושם משפחה, כפי שרשום בכיתה), או שלחו בקשה למנהלי הדף והם יטפלו.</p>
-          <button class="btn" data-act="claimback">נסו שוב</button>
-          <button class="btn ghost" data-act="claimnotfound">שלחו בקשה למנהלי הדף</button>`}
+        <h2><span class="ico q">?</span>${esc(`${c.first} ${c.last}`.trim())} לא מופיע/ה בדף</h2>
+        ${c.role === 'parent' ? `${lines('אפשר להוסיף את הילד/ה בעצמכם.', 'ממלאים את הפרטים, כולל תמונה, והמנהלת מאשרת.')}
+          <div class="actions"><button class="btn" data-act="claimaddkid">כן, להוסיף את הילד/ה</button>
+          <button class="btn ghost" data-act="claimback">לא, לנסות שוב</button></div>`
+        : `${lines('כדאי לבדוק את האיות.', 'אפשר גם לשלוח בקשה למנהלי הדף והם יטפלו.')}
+          <div class="actions"><button class="btn" data-act="claimback">לנסות שוב</button>
+          <button class="btn ghost" data-act="claimnotfound">בקשה למנהלי הדף</button></div>`}
       </section>`;
     return `${titleBlock()}${userBar()}
       <section class="panel">
-        <h2>זה הילד/ה שלך?</h2>
+        <h2>זה הילד/ה שלכם?</h2>
         <form data-form="claimconfirm" class="join">
           <div class="kidopts">${c.matches.map((m, i) => `<label class="kidopt"><input type="radio" name="kid" value="${esc(m.id)}" ${i === 0 ? 'checked' : ''}><span><b>${esc(m.label)}</b><small>${esc(dirName)}${st.dir.year ? ` · ${esc(st.dir.year)}` : ''}</small>${(m.parents || []).length ? `<small>הורים: ${esc(m.parents.join(', '))}</small>` : ''}</span></label>`).join('')}</div>
-          <p class="hint">${c.role === 'parent' ? 'אחרי האישור תראו את כל הפרטים של הילד/ה ותוכלו להשלים ולעדכן אותם.' : 'בקשה של ילד/ה עוברת לאישור מנהלי הדף.'}</p>
-          <button class="btn">${c.role === 'parent' ? 'כן, זה הילד/ה שלי' : 'כן, זה אני'}</button>
-          <button type="button" class="btn ghost" data-act="claimback">לא, חזרה</button>
+          <p class="lines hint">${c.role === 'parent' ? 'אחרי האישור תראו את כל הפרטים של הילד/ה.<br>תוכלו להשלים ולעדכן אותם.' : 'בקשה של ילד/ה עוברת לאישור מנהלי הדף.'}</p>
+          <div class="actions"><button class="btn">${c.role === 'parent' ? 'כן, זה הילד/ה שלי' : 'כן, זה אני'}</button>
+          <button type="button" class="btn ghost" data-act="claimback">לא, חזרה</button></div>
         </form>
       </section>`;
   }
 
   if (c.step === 'approval') {
-    const why = !c.kid ? 'השם לא נמצא ברשימה. מנהלי הדף יבדקו ויוסיפו.'
-      : c.already ? 'לא הצלחנו לקשר אוטומטית: כנראה שלילד/ה הזה כבר מקושר הורה אחר. כדי להצטרף כהורה נוסף צריך אישור של מנהלי הדף.'
+    const why = !c.kid ? 'השם לא נמצא ברשימה.<br>מנהלי הדף יבדקו ויוסיפו.'
+      : c.already ? 'לילד/ה הזה כבר מקושר הורה.<br>הצטרפות כהורה נוסף מאושרת על ידי מנהלי הדף.'
       : c.role !== 'parent' || (st.member && st.member.role !== 'parent') ? 'הצטרפות של ילד/ה מאושרת על ידי מנהלי הדף.'
       : 'בדף הזה כל הצטרפות מאושרת על ידי מנהלי הדף.';
     const who = c.kid ? c.kid.label : `${c.first} ${c.last}`.trim();
     return `${titleBlock()}${userBar()}
       <section class="panel">
         <h2>בקשה לאישור מנהלי הדף</h2>
-        <p>${esc(why)}</p>
-        <p class="muted">${c.role === 'parent' ? 'הורה של' : 'ילד/ה'}: <b>${esc(who)}</b></p>
+        <p class="lines">${why}</p>
+        <p class="chosen">${c.role === 'parent' ? 'הורה של' : 'ילד/ה'}: <b>${esc(who)}</b></p>
         <form data-form="claimrequest" class="join">
-          <label>טלפון נייד (לא חובה)<input name="phone" type="tel" dir="ltr" placeholder="05X-XXXXXXX"><small class="hint">כדי שהמנהלת תוכל לשלוח לכם את הקישור בוואטסאפ.</small></label>
+          <label>טלפון נייד (לא חובה)<input name="phone" type="tel" dir="ltr" placeholder="05X-XXXXXXX"><small class="hint">כדי שהמנהלת תשלח לכם את הקישור בוואטסאפ.</small></label>
           <label>משהו שיעזור לזהות אתכם (לא חובה)<input name="note" placeholder="למשל: אבא של ${esc(c.first || 'הילד')}" data-maxlen="80"></label>
           <button class="btn">שליחת הבקשה</button>
           <button type="button" class="btn ghost" data-act="claimback">חזרה</button>
@@ -379,11 +363,12 @@ function claimView() {
   return `${titleBlock()}${userBar()}${intro}
   <section class="panel">
     <h2>מה שם הילד/ה שלכם?</h2>
+    <p class="lines lead">מקלידים את השם ובוחרים מהרשימה.<br>אחרי הבחירה תאשרו שזה הילד/ה שלכם.</p>
     <form data-form="claimname" class="join">
-      <div class="grid2">
-        <label>שם פרטי<input name="first" required value="${esc(c.first)}" autocomplete="off"></label>
-        <label>שם משפחה<input name="last" value="${esc(c.last)}" autocomplete="off"></label>
-      </div>
+      <label>שם הילד/ה
+        <input name="q" required value="${esc(`${c.first} ${c.last}`.trim())}" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="מתחילים להקליד, והילדים בכיתה מופיעים" data-act="claimq" enterkeyhint="search">
+      </label>
+      <div class="kidopts" id="claimres" aria-live="polite"></div>
       ${st.user.name ? '' : `<label>השם שלכם<input name="yourname" required value="${esc(c.yourname)}" autocomplete="name" placeholder="כדי שנדע מי אתם"></label>`}
       ${st.member ? '' : `<fieldset class="seg">
         <label><input type="radio" name="role" value="parent" ${c.role === 'parent' ? 'checked' : ''}> אני הורה</label>
@@ -391,9 +376,101 @@ function claimView() {
       </fieldset>`}
       <button class="btn">המשך</button>
     </form>
-    <p class="hint">הרשימה של הכיתה לא מוצגת: מקלידים את השם, והדף מחפש אותו.</p>
   </section>`;
 }
+
+// Type-ahead on the name step. The index (names only) is fetched once; typing never re-renders, so the keyboard stays open.
+let nameIdxP = null;
+const loadNameIdx = () => nameIdxP ||= api.nameIndex(st.dirId).catch(err => { nameIdxP = null; throw err; });
+let claimQSeq = 0;
+async function claimSearch(text) {
+  const box = $('#claimres'); if (!box) return;
+  const seq = ++claimQSeq;
+  let list;
+  try { list = await loadNameIdx(); }
+  catch (err) { if (seq === claimQSeq && box.isConnected) box.innerHTML = `<p class="warn">החיפוש עוד לא פעיל בדף הזה (${esc(err.code || 'שגיאה')}). אפשר לכתוב את השם המלא ולהמשיך.</p>`; return; }
+  if (seq !== claimQSeq || !box.isConnected) return;
+  if (list === null) { box.innerHTML = `<p class="hint">רשימת הכיתה עוד לא הוכנה. אפשר לכתוב את השם המלא ולהמשיך.</p>`; return; }
+  const hits = searchNames(list, text);
+  const dirName = classLabel(st.dir.title);
+  box.innerHTML = hits.map(k => `<button type="button" class="kidopt" data-act="claimpick" data-id="${esc(k.id)}"><span><b>${esc(`${k.first} ${k.last}`.trim())}</b><small>${esc(dirName)}${st.dir.year ? ` · ${esc(st.dir.year)}` : ''}</small></span></button>`).join('')
+    || (normLen(text) >= 2 ? `<p class="hint">לא נמצא ילד/ה בשם הזה. אפשר להמשיך ולהוסיף אותו/ה.</p>` : '');
+}
+const normLen = t => String(t || '').replace(/[\s'"`´׳״\-–—_.,()]/g, '').length;
+// Picking a result (or submitting the typed name): look the child up, then show the confirm screen.
+async function claimGo(c, kidFromIndex) {
+  const parts = c.q.trim().split(/\s+/);
+  if (kidFromIndex) { c.first = kidFromIndex.first; c.last = kidFromIndex.last; }
+  else { c.first = parts[0] || ''; c.last = parts.slice(1).join(' '); }
+  let matches;
+  try { matches = await api.findKids(st.dirId, c.first, c.last); }
+  catch (err) { if (err.code === 'permission-denied') { toast('החיפוש עוד לא הופעל בדף הזה. נסו שוב מאוחר יותר, או פנו למנהלת הדף'); return; } throw err; }
+  if (kidFromIndex) matches = matches.filter(m => m.id === kidFromIndex.id);
+  if (kidFromIndex && !matches.length) matches = [{ id: kidFromIndex.id, label: `${kidFromIndex.first} ${kidFromIndex.last}`.trim(), parents: [] }];
+  c.matches = matches; c.step = 'confirm'; render();
+}
+
+// ---------------- background editor ----------------
+// Edits a DRAFT (st.bgDraft) that is painted live as the preview. Nothing is saved until "אישור והחלפה".
+const pct = v => `${Math.round(v * 100)}%`;
+function bgRepaint() {
+  document.querySelectorAll('.doodles').forEach(n => n.remove());
+  if (!bgOff()) root.insertAdjacentHTML('afterbegin', doodlesHtml(st.bgDraft, true, st.bgDraft.sel));
+}
+function bgBar() {
+  const d = st.bgDraft; if (!d) return;
+  let bar = $('#bgbar'); if (!bar) { bar = document.createElement('div'); bar.id = 'bgbar'; bar.className = 'bgbar'; document.body.append(bar); }
+  const cur = cleanBg(d), it = d.sel && doodlesOf(d).find(x => x.id === d.sel);
+  bar.innerHTML = `
+    <div class="bgtitle"><div><b>עריכת רקע</b><span class="hint">תצוגה מקדימה: שום דבר לא נשמר לפני אישור</span></div>
+      <div class="acts"><button type="button" class="btn" data-act="bgsave">אישור והחלפה</button><button type="button" class="btn ghost" data-act="bgcancel">ביטול</button></div></div>
+    <div class="setpick">${Object.entries(DOODLE_SETS).map(([k, v]) => `<button type="button" data-act="bgset" data-set="${k}" class="${!d.off && cur.set === k ? 'on' : ''}"><span class="thumbs">${v.items.slice(0, 4).map(i => `<img src="${i.src}" alt="">`).join('')}</span>${esc(v.label)}</button>`).join('')}
+      <button type="button" data-act="bgset" data-set="" class="${d.off ? 'on' : ''}">ללא איורים</button></div>
+    ${d.off ? '' : `
+    <label class="bgsl"><span>שקיפות לכל האיורים (מבטל ערכים נפרדים)</span><input type="range" min="0" max="100" value="${Math.round(d.opacity * 100)}" data-bg="all"><output>${pct(d.opacity)}</output></label>
+    <div class="bgsel">${it ? `
+      <div class="selhead"><img src="${it.src}" alt="">האיור שנבחר</div>
+      <label class="bgsl"><span>שקיפות לאיור הזה</span><input type="range" min="0" max="100" value="${Math.round(it.o * 100)}" data-bg="one"><output>${pct(it.o)}</output></label>
+      <label class="inline"><input type="checkbox" data-bg="above" ${it.z ? 'checked' : ''}> מעל הכרטיסים (ברירת המחדל: מאחוריהם)</label>
+      <div class="acts">${it.moved ? `<button type="button" class="link" data-act="bgreset">החזרה למקום המקורי</button>` : ''}${it.own ? `<button type="button" class="link" data-act="bgown">שקיפות כמו כולם</button>` : ''}</div>`
+    : `<p class="lines hint">גוררים איור כדי להזיז אותו.<br>לחיצה על איור בוחרת אותו, ואז אפשר לשנות לו שקיפות ושכבה.</p>`}</div>`}`;
+}
+const doodlesOf = d => resolveDoodles({ set: d.set, opacity: d.opacity, items: d.items });
+function bgStart() {
+  const c = cleanBg(st.dir.bg);
+  st.bgDraft = { ...c, items: JSON.parse(JSON.stringify(c.items)), off: st.dir.doodles === false, sel: null };
+  $('dialog.admin-dlg')?.close();
+  document.body.classList.add('bg-editing');
+  bgRepaint(); bgBar();
+}
+function bgEnd() { st.bgDraft = null; document.body.classList.remove('bg-editing'); $('#bgbar')?.remove(); render(); }
+const bgItem = id => (st.bgDraft.items[id] ||= {});
+const bgTidy = id => { if (!Object.keys(st.bgDraft.items[id] || {}).length) delete st.bgDraft.items[id]; };
+const bgImg = id => document.querySelector(`.doodles img[data-doodle="${id}"]`);
+
+// drag and drop, mouse and touch (pointer events)
+let bgDrag = null;
+document.addEventListener('pointerdown', e => {
+  if (!st.bgDraft) return;
+  const img = e.target.closest?.('.doodles img[data-doodle]'); if (!img) return;
+  e.preventDefault();
+  const r = img.getBoundingClientRect();
+  bgDrag = { id: img.dataset.doodle, img, ox: e.clientX - r.left, oy: e.clientY - r.top, moved: false, pid: e.pointerId };
+  img.setPointerCapture?.(e.pointerId);
+  if (st.bgDraft.sel !== bgDrag.id) { st.bgDraft.sel = bgDrag.id; document.querySelectorAll('.doodles img.sel').forEach(n => n.classList.remove('sel')); img.classList.add('sel'); bgBar(); }
+});
+document.addEventListener('pointermove', e => {
+  if (!bgDrag || e.pointerId !== bgDrag.pid) return;
+  const x = Math.min(100, Math.max(-10, (e.clientX - bgDrag.ox) / innerWidth * 100)), y = Math.min(100, Math.max(-5, (e.clientY - bgDrag.oy) / innerHeight * 100));
+  bgDrag.img.style.left = `${x}%`; bgDrag.img.style.top = `${y}%`; bgDrag.x = x; bgDrag.y = y; bgDrag.moved = true;
+});
+const bgDrop = e => {
+  if (!bgDrag || e.pointerId !== bgDrag.pid) return;
+  const g = bgDrag; bgDrag = null;
+  if (g.moved) { Object.assign(bgItem(g.id), { x: Math.round(g.x * 10) / 10, y: Math.round(g.y * 10) / 10 }); bgBar(); }
+};
+document.addEventListener('pointerup', bgDrop);
+document.addEventListener('pointercancel', bgDrop);
 
 function dirView() {
   const q = st.q.trim();
@@ -570,7 +647,7 @@ function kidDialog(k, opts = {}) {
       <button type="button" class="link" data-act="addprow">+ הוספת הורה</button>
       ${isAdmin() ? `<label class="span2">מיילים של הורים שיכולים לערוך את הכרטיס (מופרדים בפסיק)
         <textarea name="parentEmails" rows="2" dir="ltr">${esc((k.parentEmails || []).join(', '))}</textarea></label>` : ''}
-      ${asReq ? `<label>הנייד שלכם (לא חובה)<input name="reqphone" type="tel" dir="ltr" placeholder="05X-XXXXXXX"><small class="hint">כדי שהמנהלת תוכל לשלוח לכם את הקישור בוואטסאפ.</small></label>` : ''}
+      ${asReq ? `<label>הנייד שלכם (לא חובה)<input name="reqphone" type="tel" dir="ltr" placeholder="05X-XXXXXXX"><small class="hint">כדי שהמנהלת תשלח לכם את הקישור בוואטסאפ.</small></label>` : ''}
       <div class="dlg-actions">
         <button class="btn">${asReq ? 'שליחה לאישור' : 'שמירה'}</button>
         ${isNew ? '' : `<button type="button" class="btn ghost danger" data-act="softdel" data-id="${k.id}">מחיקת הכרטיס</button>`}
@@ -581,7 +658,7 @@ function kidDialog(k, opts = {}) {
 
 function adminDialog(tab) {
   st.adminTab = tab;
-  const d = openDialog(`<div class="tabs">${[['requests', 'בקשות'], ['recent', 'הצטרפו לאחרונה'], ['members', 'משתמשים'], ['roster', 'רשימת שמות'], ['settings', 'הגדרות'], ['blocked', 'חסומים'], ['trash', 'סל מחזור']]
+  const d = openDialog(`<header class="dlg-head"><h2>ניהול הדף</h2><p class="hint">${esc(classLabel(st.dir.title))}${st.dir.year ? ` · ${esc(st.dir.year)}` : ''}</p></header><div class="tabs">${[['requests', 'בקשות'], ['recent', 'הצטרפו לאחרונה'], ['members', 'משתמשים'], ['roster', 'רשימת שמות'], ['settings', 'הגדרות'], ['blocked', 'חסומים'], ['trash', 'סל מחזור']]
     .map(([k, l]) => `<button data-act="tab" data-tab="${k}" class="${k === tab ? 'on' : ''}">${l}</button>`).join('')}</div><div class="tabbody"></div>`, 'admin-dlg');
   fillAdmin(d);
 }
@@ -625,6 +702,7 @@ const notifyBtns = m => {
 function fillAdmin(d = $('dialog.admin-dlg')) {
   if (!d) return;
   d.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === st.adminTab));
+  const rq = d.querySelector('.tabs [data-tab=requests]'); if (rq) rq.innerHTML = `בקשות${st.requests.length ? ` <b>${st.requests.length}</b>` : ''}`;
   const body = $('.tabbody', d);
   const kids = liveKids();
   const kidChips = (name, sel = []) => `<div class="chips pick">${kids.map(k => `<label><input type="checkbox" name="${name}" value="${k.id}" ${sel.includes(k.id) ? 'checked' : ''}><span>${esc(fullName(k))}</span></label>`).join('')}</div>`;
@@ -634,7 +712,7 @@ function fillAdmin(d = $('dialog.admin-dlg')) {
   if (t === 'requests') {
     const done = st.approved.map((m, i) => `
       <div class="req done"><div class="who"><b>${esc(m.name || m.email)}</b> אושר/ה ✓</div>
-        <p class="hint">עכשיו שלחי לו/ה את הקישור. שום הודעה לא נשלחת לבד, את לוחצת בעצמך.</p>
+        ${lines('עכשיו שולחים לו/ה את הקישור.', 'שום הודעה לא נשלחת לבד: את לוחצת בעצמך.')}
         ${notifyBtns(m)}
         <button class="link" data-act="dismissapproved" data-i="${i}">סיימתי, להסתיר</button></div>`).join('');
     body.innerHTML = done + (st.requests.length ? st.requests.map(r => {
@@ -644,12 +722,12 @@ function fillAdmin(d = $('dialog.admin-dlg')) {
       <form class="req" data-form="approve" data-id="${esc(r.id)}">
         <div class="who"><b>${esc(r.name || r.email)}</b> <span dir="ltr">${esc(r.email)}</span>${r.phone ? ` · <span dir="ltr">${esc(fmtPhone(r.phone))}</span>` : ''}</div>
         ${r.note ? `<p class="note">"${esc(r.note)}"</p>` : ''}
-        ${taken.length ? `<p class="warn">הורה נוסף: ל${esc(taken.map(fullName).join(', '))} כבר מקושר ${esc(taken.flatMap(k => k.parentEmails).join(', '))}. בדקי שהבקשה באמת ממשפחה.</p>` : ''}
+        ${taken.length ? `<p class="warn">הורה נוסף: ל${esc(taken.map(fullName).join(', '))} כבר מקושר ${esc(taken.flatMap(k => k.parentEmails).join(', '))}.<br>כדאי לוודא שהבקשה באמת ממשפחה.</p>` : ''}
         <label class="inline">תפקיד <select name="role">${['parent', 'viewer', 'admin'].map(x => `<option value="${x}" ${(r.role === x) ? 'selected' : ''}>${ROLE_HE[x]}</option>`).join('')}</select></label>
         <p class="lbl">מקושר/ת לכרטיס של:</p>${kidChips('kid', r.kids || [])}
         ${r.newKid ? newKidPreview(cleanNewKid(r.newKid)) + `<label class="inline"><input type="checkbox" name="mknew" checked> השם לא נמצא ברשימה. ליצור כרטיס חדש: <b>${esc(r.newKid.first)} ${esc(r.newKid.last)}</b></label>` : ''}
         <div class="dlg-actions"><button class="btn">אישור</button><button type="button" class="btn ghost danger" data-act="reject" data-id="${esc(r.id)}">דחייה</button><button type="button" class="link danger" data-act="rejectblock" data-id="${esc(r.id)}">דחייה וחסימה</button></div>
-      </form>`; }).join('') : (done ? '' : `<p class="muted">אין בקשות ממתינות 🎉</p>`));
+      </form>`; }).join('') : (done ? '' : `<div class="empty"><b>אין בקשות ממתינות</b><span>כשמישהו יבקש להצטרף, זה יופיע כאן.</span></div>`));
   } else if (t === 'members') {
     const ms = [...st.members].sort((a, b) => (a.role > b.role ? 1 : -1) || (a.name || '').localeCompare(b.name || '', 'he'));
     body.innerHTML = `
@@ -662,7 +740,7 @@ function fillAdmin(d = $('dialog.admin-dlg')) {
       </form>
       <ul class="members">${ms.map(m => `<li>
         <div class="who"><b>${esc(m.name || '')}</b> <span dir="ltr">${esc(m.email)}</span>${joinedTag(m)}</div>
-        <select data-act="setrole" data-email="${esc(m.email)}">${['parent', 'viewer', 'admin'].map(x => `<option value="${x}" ${m.role === x ? 'selected' : ''}>${ROLE_HE[x]}</option>`).join('')}</select>
+        ${m.email === st.user.email ? `<span class="tag" title="אי אפשר לשנות תפקיד לעצמך">${ROLE_HE[m.role]} · זה את/ה</span>` : `<select data-act="setrole" data-email="${esc(m.email)}">${['parent', 'viewer', 'admin'].map(x => `<option value="${x}" ${m.role === x ? 'selected' : ''}>${ROLE_HE[x]}</option>`).join('')}</select>`}
         <div class="linked">${kidsOf(m.email).map(k => `<span class="tag">${esc(fullName(k))}<button data-act="unlink" data-email="${esc(m.email)}" data-id="${k.id}" aria-label="ניתוק">×</button></span>`).join('')}
           <select data-act="link" data-email="${esc(m.email)}"><option value="">+ קישור לילד/ה</option>${kids.filter(k => !kidsOf(m.email).includes(k)).map(k => `<option value="${k.id}">${esc(fullName(k))}</option>`).join('')}</select></div>
         ${m.email === st.user.email ? '' : `<details class="inv"><summary>הודעת כניסה</summary>${notifyBtns(m)}</details>`}
@@ -670,23 +748,32 @@ function fillAdmin(d = $('dialog.admin-dlg')) {
       </li>`).join('')}</ul>`;
   } else if (t === 'recent') {
     const recent = [...st.members].filter(m => m.email !== st.user.email).sort((a, b) => tsMs(b.addedAt) - tsMs(a.addedAt)).slice(0, 15);
-    body.innerHTML = `<p class="hint">מי נכנס לאחרונה ואיך. אם משהו נראה לא נכון: ניתוק מהילד/ה, הסרה, או חסימה של הכתובת.</p>
+    body.innerHTML = `<p class="lines lead">מי נכנס לאחרונה, ואיך.<br>אם משהו נראה לא נכון: ניתוק מהילד/ה, הסרה או חסימה.</p>
       <ul class="members">${recent.map(m => `<li>
         <div class="who"><b>${esc(m.name || '')}</b> <span dir="ltr">${esc(m.email)}</span>${joinedTag(m)}</div>
         <div class="linked">${kidsOf(m.email).map(k => `<span class="tag">${esc(fullName(k))}<button data-act="unlink" data-email="${esc(m.email)}" data-id="${k.id}" aria-label="ניתוק">×</button></span>`).join('') || '<span class="muted">לא מקושר/ת לילד/ה</span>'}</div>
         <span class="mact"><button class="link danger" data-act="rmmember" data-email="${esc(m.email)}">הסרה</button> <button class="link danger" data-act="block" data-email="${esc(m.email)}">חסימה</button></span>
       </li>`).join('') || '<li class="muted">עוד אין משתמשים.</li>'}</ul>`;
   } else if (t === 'blocked') {
-    body.innerHTML = `<p class="hint">כתובת חסומה לא יכולה להצטרף, לשלוח בקשה או לחפש ילד/ה בדף הזה. החשבון עצמו (ב-Google או בסיסמה) נשאר קיים, כי מחיקה שלו דורשת שרת ותשלום, אבל בלי חברות בדף אין לו שום גישה.</p>
+    body.innerHTML = `<p class="lines lead">כתובת חסומה לא יכולה להצטרף, לשלוח בקשה או לחפש בדף.<br>החשבון עצמו (Google או סיסמה) נשאר קיים, כי מחיקתו דורשת שרת בתשלום.<br>בלי חברות בדף אין לו שום גישה.</p>
       <form class="addmember" data-form="blockemail"><div class="row"><input type="email" name="email" required placeholder="מייל לחסימה" dir="ltr"><button class="btn">חסימה</button></div></form>
-      <ul class="members">${st.blockedList.map(b => `<li><div class="who"><span dir="ltr">${esc(b.email)}</span></div><button class="link" data-act="unblock" data-email="${esc(b.email)}">ביטול חסימה</button></li>`).join('') || '<li class="muted">אין כתובות חסומות.</li>'}</ul>`;
+      <ul class="members">${st.blockedList.map(b => `<li><div class="who"><span dir="ltr">${esc(b.email)}</span></div><button class="link" data-act="unblock" data-email="${esc(b.email)}">ביטול חסימה</button></li>`).join('') || '<li class="empty"><b>אין כתובות חסומות</b></li>'}</ul>`;
   } else if (t === 'roster') {
     const unclaimed = kids.filter(k => !(k.parentEmails || []).length);
     body.innerHTML = `
-      <p>מדביקים את רשימת השמות מהמורה, שם אחד בכל שורה ("שם פרטי שם משפחה"). נוצרים כרטיסים ריקים, וכל הורה מקליד את שם הילד/ה שלו בכניסה הראשונה. הרשימה עצמה לא מוצגת להורים. שמות שכבר קיימים מדלגים עליהם.</p>
-      <form data-form="roster"><textarea name="names" rows="8" placeholder="שם פרטי שם משפחה&#10;שם פרטי שם משפחה"></textarea><button class="btn">הוספה לרשימה</button></form>
-      <p class="lbl">${kids.length} ילדים בדף · ${unclaimed.length} עוד בלי הורה מקושר</p>
-      ${unclaimed.length ? `<div class="chips">${unclaimed.map(k => `<span class="tag">${esc(fullName(k))}</span>`).join('')}</div>` : ''}`;
+      <div class="stats">
+        <div class="stat"><b>${kids.length}</b><span>ילדים בדף</span></div>
+        <div class="stat"><b>${kids.length - unclaimed.length}</b><span>עם הורה מקושר</span></div>
+        <div class="stat ${unclaimed.length ? 'warnstat' : ''}"><b>${unclaimed.length}</b><span>מחכים להורה</span></div>
+      </div>
+      <form class="bcard" data-form="roster">
+        <h3>הוספת ילדים מרשימה</h3>
+        <p class="lines lead">מדביקים את הרשימה מהמורה.<br>שם אחד בכל שורה: שם פרטי ואז שם משפחה.<br>נוצרים כרטיסים ריקים, ושמות שכבר קיימים מדולגים.</p>
+        <textarea name="names" rows="5" placeholder="שם פרטי שם משפחה&#10;שם פרטי שם משפחה"></textarea>
+        <button class="btn">הוספה לרשימה</button>
+        <p class="lines hint">בכניסה הראשונה הורה מקליד את שם הילד/ה ובוחר מהתוצאות.<br>שם הילד/ה (בלי פרטים נוספים) נראה לכל מי שנכנס עם חשבון מאומת, עד שהוא/היא מקושר/ת.</p>
+      </form>
+      ${unclaimed.length ? `<div class="bcard"><h3>מחכים להורה</h3><div class="chips">${unclaimed.map(k => `<span class="tag">${esc(fullName(k))}</span>`).join('')}</div></div>` : ''}`;
   } else if (t === 'settings') {
     const s = st.dir.settings || {}, f = fields();
     body.innerHTML = `<form data-form="settings" class="grid2">
@@ -695,26 +782,30 @@ function fillAdmin(d = $('dialog.admin-dlg')) {
       <label>בית ספר<input name="school" value="${esc(st.dir.school || '')}"></label>
       <label>יישוב (לקישורי מפה)<input name="city" value="${esc(st.dir.city || '')}"></label>
       <label>צבע רקע<select name="color">${Object.entries(COLORS).map(([k, l]) => `<option value="${k}" ${st.dir.color === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
-      <label class="inline"><input type="checkbox" name="doodles" ${st.dir.doodles !== false ? 'checked' : ''}> איורים ברקע</label>
-      <fieldset class="span2"><legend>איך מוסיפים ילדים</legend>
-        <label class="inline"><input type="radio" name="joinMode" value="roster" ${(s.joinMode || 'roster') === 'roster' ? 'checked' : ''}> מרשימת המורה: הורים מקלידים את שם הילד שלהם</label>
-        <label class="inline"><input type="radio" name="joinMode" value="open" ${s.joinMode === 'open' ? 'checked' : ''}> הורה מאושר יכול להוסיף כרטיס לילד שלו</label>
-        <label class="inline"><input type="radio" name="joinMode" value="admin" ${s.joinMode === 'admin' ? 'checked' : ''}> רק מנהלים מוסיפים</label>
+      <fieldset class="span2 optset"><legend>איורי רקע</legend>
+        <label class="inline"><input type="checkbox" name="doodles" ${st.dir.doodles !== false ? 'checked' : ''}> הצגת איורים ברקע</label>
+        <p class="lines hint">בוחרים סט איורים, גוררים כל איור למקום אחר וקובעים שקיפות.<br>רואים תצוגה מקדימה בעמוד, ורק אחרי אישור הרקע מוחלף.</p>
+        <div><button type="button" class="btn ghost" data-act="bgedit">עריכת הרקע בעמוד</button></div>
       </fieldset>
-      <fieldset class="span2"><legend>איך הורה מתחבר לילד/ה שלו</legend>
-        <label class="inline"><input type="radio" name="claimMode" value="self" ${(s.claimMode || 'self') === 'self' ? 'checked' : ''}> הורה ראשון מתחבר לבד: מקליד את שם הילד/ה, מאשר, ומקושר מיד. הורה נוסף לאותו ילד/ה מחכה לאישור שלכם</label>
-        <label class="inline"><input type="radio" name="claimMode" value="approve" ${s.claimMode === 'approve' ? 'checked' : ''}> כל הורה מחכה לאישור שלכם (הכי סגור)</label>
+      <fieldset class="span2 optset"><legend>איך מוסיפים ילדים</legend>
+        <label class="opt"><input type="radio" name="joinMode" value="roster" ${(s.joinMode || 'roster') === 'roster' ? 'checked' : ''}><span><b>מרשימת המורה</b><small>הורים מחפשים את שם הילד/ה שלהם.</small></span></label>
+        <label class="opt"><input type="radio" name="joinMode" value="open" ${s.joinMode === 'open' ? 'checked' : ''}><span><b>הורה מאושר מוסיף כרטיס</b><small>הורה יכול להוסיף כרטיס לילד/ה שלו.</small></span></label>
+        <label class="opt"><input type="radio" name="joinMode" value="admin" ${s.joinMode === 'admin' ? 'checked' : ''}><span><b>רק מנהלים</b><small>אף אחד אחר לא מוסיף כרטיסים.</small></span></label>
       </fieldset>
-      <fieldset class="span2"><legend>שדות בכרטיס</legend>
+      <fieldset class="span2 optset"><legend>איך הורה מתחבר לילד/ה שלו</legend>
+        <label class="opt"><input type="radio" name="claimMode" value="self" ${(s.claimMode || 'self') === 'self' ? 'checked' : ''}><span><b>הורה ראשון מתחבר לבד</b><small>בוחר את הילד/ה, מאשר, ומקושר מיד.<br>הורה נוסף לאותו ילד/ה מחכה לאישור שלכם.</small></span></label>
+        <label class="opt"><input type="radio" name="claimMode" value="approve" ${s.claimMode === 'approve' ? 'checked' : ''}><span><b>כל הורה מחכה לאישור (הכי סגור)</b><small>שום קישור לא נוצר בלי אישור שלכם.</small></span></label>
+      </fieldset>
+      <fieldset class="span2 optset"><legend>שדות בכרטיס</legend><div class="checks">
         ${FIELD_DEFS.map(([k, l]) => `<label class="inline"><input type="checkbox" name="f_${k}" ${f[k] ? 'checked' : ''}> ${l}</label>`).join('')}
-      </fieldset>
+      </div></fieldset>
       <button class="btn span2">שמירת הגדרות</button>
     </form>`;
   } else if (t === 'trash') {
     const del = st.kids.filter(k => k.deleted);
     body.innerHTML = del.length ? `<ul class="members">${del.map(k => `<li><div class="who"><b>${esc(fullName(k))}</b> <span>נמחק על ידי ${esc(k.deletedBy || '')}</span></div>
       <button class="btn ghost" data-act="restore" data-id="${k.id}">שחזור</button><button class="link danger" data-act="harddel" data-id="${k.id}">מחיקה לצמיתות</button></li>`).join('')}</ul>`
-      : `<p class="muted">הסל ריק.</p>`;
+      : `<div class="empty"><b>הסל ריק</b><span>כרטיס שנמחק מופיע כאן ואפשר לשחזר אותו.</span></div>`;
   }
   wireTextFields(body);
 }
@@ -742,7 +833,18 @@ const guard = fn => async (...a) => {
 
 document.addEventListener('input', e => {
   const el = e.target;
-  if (el.dataset.act === 'search') {
+  if (el.dataset.bg === 'all' && st.bgDraft) {
+    const o = +el.value / 100; st.bgDraft.opacity = o;
+    for (const id of Object.keys(st.bgDraft.items)) { delete st.bgDraft.items[id].o; bgTidy(id); }
+    document.querySelectorAll('.doodles img').forEach(n => n.style.setProperty('--o', o));
+    el.nextElementSibling.textContent = pct(o);
+    $('#bgbar [data-act=bgown]')?.remove();
+    const one = $('#bgbar [data-bg=one]'); if (one) { one.value = el.value; one.nextElementSibling.textContent = pct(o); }
+  } else if (el.dataset.bg === 'one' && st.bgDraft?.sel) {
+    const o = +el.value / 100; bgItem(st.bgDraft.sel).o = o;
+    bgImg(st.bgDraft.sel)?.style.setProperty('--o', o); el.nextElementSibling.textContent = pct(o);
+  } else if (el.dataset.act === 'claimq') claimSearch(el.value);
+  else if (el.dataset.act === 'search') {
     st.q = el.value;
     const pos = el.selectionStart;
     render();
@@ -757,7 +859,13 @@ document.addEventListener('input', e => {
 
 document.addEventListener('change', guard(async e => {
   const el = e.target, a = el.dataset.act;
+  if (el.dataset.bg === 'above' && st.bgDraft?.sel) {
+    const id = st.bgDraft.sel, o = bgItem(id);
+    if (el.checked) o.z = 1; else delete o.z;
+    bgTidy(id); bgRepaint(); bgBar(); return;
+  }
   if (a === 'setrole') {
+    if (el.dataset.email === st.user.email) { toast('אי אפשר לשנות תפקיד לעצמך'); fillAdmin(); return; }
     await api.setRole(st.dirId, el.dataset.email, el.value);
     toast('התפקיד עודכן');
   } else if (a === 'link' && el.value) {
@@ -794,6 +902,29 @@ const onAction = guard(async el => {
   }
   else if (a === 'verified') { await api.refreshUser(); if (st.user && !st.user.verified) toast('המייל עוד לא אומת. לחצו על הקישור במייל ונסו שוב'); }
   else if (a === 'resendverify') { await api.resendVerification(); toast('שלחנו שוב'); }
+  else if (a === 'bgedit') bgStart();
+  else if (a === 'bgset') {
+    const k = el.dataset.set;
+    if (!k) st.bgDraft.off = true;
+    else if (st.bgDraft.set !== k || st.bgDraft.off) { st.bgDraft.off = false; if (st.bgDraft.set !== k) { st.bgDraft.set = k; st.bgDraft.items = {}; } }
+    st.bgDraft.sel = null; bgRepaint(); bgBar();
+  }
+  else if (a === 'bgreset') { const id = st.bgDraft.sel, o = bgItem(id); delete o.x; delete o.y; bgTidy(id); bgRepaint(); bgBar(); }
+  else if (a === 'bgown') { const id = st.bgDraft.sel; delete bgItem(id).o; bgTidy(id); bgRepaint(); bgBar(); }
+  else if (a === 'bgcancel') bgEnd();
+  else if (a === 'bgsave') {
+    const c = cleanBg({ set: st.bgDraft.set, opacity: st.bgDraft.opacity, items: st.bgDraft.items });
+    await api.updateDir(st.dirId, { doodles: !st.bgDraft.off, bg: c });
+    toast('הרקע הוחלף ✓'); bgEnd();
+  }
+  else if (a === 'claimpick') {
+    const c = st.claim, list = await loadNameIdx(), k = (list || []).find(x => x.id === el.dataset.id);
+    c.q = $('#claimres').closest('form').elements.q.value;
+    const f0 = $('[data-form=claimname]');
+    if (f0?.elements.yourname) c.yourname = f0.elements.yourname.value.trim();
+    if (f0?.elements.role) c.role = f0.elements.role.value;
+    if (k) await claimGo(c, k);
+  }
   else if (a === 'claimback') { const c = st.claim; st.claim = { step: 'name', role: c?.role || 'parent', first: c?.first || '', last: c?.last || '', yourname: c?.yourname || '' }; render(); }
   else if (a === 'claimaddkid') kidDialog(null, { request: true, first: st.claim.first, last: st.claim.last });
   else if (a === 'claimnotfound') { st.claim.step = 'approval'; st.claim.kid = null; st.claim.already = false; render(); }
@@ -885,6 +1016,7 @@ const onAction = guard(async el => {
   } else if (a === 'unlink') { await api.linkParent(st.dirId, el.dataset.email, [id], false); fillAdmin(); }
   else if (a === 'rmmember') {
     const email = el.dataset.email;
+    if (email === st.user.email) { toast('אי אפשר להסיר את עצמך מהדף'); return; }
     if (!confirm(`להסיר את ${email} מהדף?`)) return;
     await api.removeMember(st.dirId, email, st.kids.filter(k => (k.parentEmails || []).includes(email)).map(k => k.id));
     fillAdmin();
@@ -922,11 +1054,13 @@ document.addEventListener('submit', e => {
       else await api.signInPassword(v('email'), f.elements.password.value);
     } else if (kind === 'claimname') {
       const c = st.claim;
-      c.first = v('first'); c.last = v('last');
+      c.q = v('q');
       if (f.elements.yourname) c.yourname = v('yourname');
       if (f.elements.role) c.role = f.elements.role.value;
-      c.matches = await api.findKids(st.dirId, c.first, c.last);
-      c.step = 'confirm'; render();
+      // One hit in the list = that child; otherwise treat the text as "first last" and look it up exactly.
+      let only = null;
+      try { const hits = searchNames(await loadNameIdx(), c.q); if (hits.length === 1) only = hits[0]; } catch { /* index unavailable: exact lookup below */ }
+      await claimGo(c, only);
     } else if (kind === 'claimconfirm') {
       const c = st.claim;
       c.kid = c.matches.find(m => m.id === f.elements.kid.value);
