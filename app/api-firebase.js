@@ -299,7 +299,11 @@ export const api = {
   // ---------- photo gallery ----------
   // albums/{id}: title, date, tags, order, hidden, isDefault. gallery/{id}: thumbnail + details of one photo.
   // galleryFull/{id}: the 1200px picture, read only when a photo is opened or downloaded.
-  watchAlbums(id, cb) { return watch(collection(db, 'dirs', id, 'albums'), cb, s => s ? snapList(s) : []); },
+  // A non-admin asks only for albums that are not hidden: the rules let them read nothing else.
+  watchAlbums(id, admin, cb) {
+    const c = collection(db, 'dirs', id, 'albums');
+    return watch(admin ? c : query(c, where('hidden', '==', false)), cb, s => s ? snapList(s) : []);
+  },
   async saveAlbum(id, albumId, data, me) {
     const ref = albumId ? doc(db, 'dirs', id, 'albums', albumId) : doc(collection(db, 'dirs', id, 'albums'));
     await setDoc(ref, { ...data, updatedAt: serverTimestamp(), updatedBy: me.email }, { merge: true });

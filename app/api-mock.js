@@ -233,7 +233,7 @@ export const api = {
   },
 
   // ---------- photo gallery (in memory) ----------
-  watchAlbums(id, cb) { return sub(() => cb(Object.entries(S.albums[id] || {}).map(([k, v]) => ({ id: k, ...clone(v) })))); },
+  watchAlbums(id, admin, cb) { return sub(() => cb(Object.entries(S.albums[id] || {}).filter(([, v]) => admin || !v.hidden).map(([k, v]) => ({ id: k, ...clone(v) })))); },
   async saveAlbum(id, albumId, data) {
     const k = albumId || 'a' + (++seq);
     (S.albums[id] ||= {})[k] = { ...(S.albums[id][k] || {}), ...clone(data) };

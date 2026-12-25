@@ -32,7 +32,7 @@ const albumChoices = () => [{ id: '', title: 'כללי' }, ...realAlbums()];
 const albumOptions = sel => albumChoices().map(a => `<option value="${esc(a.id)}" ${a.id === sel ? 'selected' : ''}>${esc(a.title)}${a.id === defaultAlbumId() ? ' (ברירת מחדל)' : ''}</option>`).join('');
 
 // ---------- data ----------
-function watchAlbums() { g.unA?.(); g.unA = C.api.watchAlbums(dirId(), list => { g.albums = list; paint(); }); }
+function watchAlbums() { g.unA?.(); g.unA = C.api.watchAlbums(dirId(), admin(), list => { g.albums = list; paint(); }); }
 function watchPhotos() {
   g.unP?.(); g.photos = []; g.loading = true; g.sel.clear();
   g.unP = C.api.watchGallery(dirId(), g.album === '*' ? null : g.album, admin(), list => {
