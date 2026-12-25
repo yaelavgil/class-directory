@@ -22,6 +22,7 @@ export const FIELDS = {
   memories: { label: 'תמונות משנים קודמות', set: 'memories', kind: 'photo' },
 };
 export const FIELD_ORDER = Object.keys(FIELDS);
+export const PHONE_FIELDS = ['kidPhone', 'parent1', 'parent2', 'parent3'];
 export const ICON_EL = 'icon';   // free icon element: f:'icon', id:'i<number>'
 export const ICON_EL_MAX = 12;
 export const isIconEl = b => b.f === ICON_EL;
@@ -233,6 +234,7 @@ function cleanNode(r, ctx, depth) {
   }
   if (el && !b.icon) return null;   // an icon element is nothing without its icon
   if (r.f === 'photo') b.mask = MASKS[r.mask] ? r.mask : 'soft';
+  if (r.nobtn === true && PHONE_FIELDS.includes(r.f)) b.nobtn = true;   // phone fields: hide the call / WhatsApp buttons, keep the number
   ctx.seen.add(id); ctx.count++;
   return b;
 }
@@ -334,7 +336,13 @@ const withSample = k => {
   return o;
 };
 
+// A phone field without its call / WhatsApp buttons (the number stays a link).
+const noButtons = html => html.replace(/<span class="acts">[\s\S]*?<\/span>/g, '').replace(/<a class="cbtn[\s\S]*?<\/a>/g, '');
 function fieldHtml(k, b, view, H, o) {
+  const h = fieldHtml0(k, b, view, H, o);
+  return b.nobtn ? noButtons(h) : h;
+}
+function fieldHtml0(k, b, view, H, o) {
   const { esc } = H, card = view === 'card';
   const days = H.daysToBirthday(k.birth);
   switch (b.f) {

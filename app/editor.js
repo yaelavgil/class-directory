@@ -219,17 +219,21 @@ export function openEditor(cfg) {
       : photo || hasText ? `<section><h3>${photo ? 'גודל התמונה בתוך המסגרת' : 'גודל הטקסט'}</h3><div class="slide"><input type="range" data-ed="size" ${photo ? outP(b.sz, 20, 100) : outP(b.fs, 10, 64)}><output>${photo ? b.sz + '%' : b.fs}</output></div></section>` : '';
     const iconSec = el ? `<section><h3>איזה אייקון</h3>${iconPicker(b, true)}${colorRow(ic)}</section>`
       : box || sp || photo ? '' : `<section><h3>אייקון של השדה</h3>
-        ${iconPicker(b, false)}
-        ${ic ? `<div class="seg sm">${L.ICON_POS.map(([pp, l]) => `<button type="button" class="${ic.pos === pp ? 'on' : ''}" data-ed="ipos" data-v="${pp}">${l}</button>`).join('')}</div>
+        <label class="chk big"><input type="checkbox" data-ed="icontog" ${ic ? 'checked' : ''}> הצגת אייקון ליד השדה</label>
+        ${ic ? `${iconPicker(b, true)}
+          <div class="seg sm">${L.ICON_POS.map(([pp, l]) => `<button type="button" class="${ic.pos === pp ? 'on' : ''}" data-ed="ipos" data-v="${pp}">${l}</button>`).join('')}</div>
           <div class="slide"><span>גודל</span><input type="range" data-ed="isize" ${outP(ic.size, 10, 64)}><output>${ic.size}</output></div>
           ${L.ICONS[ic.k] ? colorRow(ic) : ''}
-          <button type="button" class="ly-btn quiet" data-ed="detach">הפרדת האייקון לאלמנט נפרד שמזיזים לבד</button>` : ''}
-        <p class="hint">אפשר להעלות תמונה קטנה משלכם (עד ${L.ICON_MAX_COUNT}). היא מוקטנת ל-64 פיקסלים.</p></section>`;
+          <button type="button" class="ly-btn quiet" data-ed="detach">הפרדת האייקון לאלמנט נפרד שמזיזים לבד</button>
+          <p class="hint">אפשר להעלות תמונה קטנה משלכם (עד ${L.ICON_MAX_COUNT}). היא מוקטנת ל-64 פיקסלים.</p>` : '<p class="hint">האייקון מוסתר. הטקסט נשאר כמו שהוא.</p>'}</section>`;
+    const btnSec = L.PHONE_FIELDS.includes(b.f) ? `<section><h3>כפתורי החיוג והווטסאפ</h3>
+        <label class="chk big"><input type="checkbox" data-ed="btntog" ${b.nobtn ? '' : 'checked'}> הצגת כפתורי חיוג ווטסאפ</label>
+        <p class="hint">כשהם כבויים נשאר רק המספר.</p></section>` : '';
     p.innerHTML = `<h2>${esc(label(b))}</h2>
       ${vis}${box ? boxSection(b) : ''}${sizingSection(b, par)}${sizeSec}
       ${photo ? `<section><h3>צורת התמונה</h3><div class="masks">${L.MASK_KEYS.map(m => `<button type="button" class="${b.mask === m ? 'on' : ''}" data-ed="mask" data-v="${m}" title="${L.MASKS[m][0]}" aria-label="${L.MASKS[m][0]}">${L.maskPreview(m)}</button>`).join('')}</div></section>` : ''}
       ${box || sp || photo || el ? '' : `<section><h3>כותרת קטנה מעל השדה</h3><input type="text" data-ed="label" maxlength="30" value="${esc(b.label || '')}" placeholder="בלי כותרת"></section>`}
-      ${iconSec}${grp}
+      ${iconSec}${btnSec}${grp}
       ${box || sp || el ? '' : '<section class="foot"><button type="button" class="ly-btn quiet" data-ed="fieldreset">איפוס האלמנט לברירת המחדל</button></section>'}`;
   }
   function paintTb() {
@@ -250,7 +254,7 @@ export function openEditor(cfg) {
     else html = `<button type="button" class="tb font" data-ed="pop" data-p="font" style="font-family:${fnt.css}">${esc(fnt.label)} ▾</button>${sep}${size}${sep}
       <button type="button" class="tb ${b.bold ? 'on' : ''}" data-ed="bold" aria-pressed="${!!b.bold}" aria-label="מודגש"><b>B</b></button>
       <button type="button" class="tb ${b.italic ? 'on' : ''}" data-ed="italic" aria-pressed="${!!b.italic}" aria-label="נטוי"><i>I</i></button>${sep}${align}${sep}
-      <button type="button" class="tb" data-ed="pop" data-p="color" aria-label="צבע הטקסט" title="צבע הטקסט"><span class="dot" style="background:${b.color || 'var(--ink)'}"></span>▾</button>`;
+      <button type="button" class="tb" data-ed="pop" data-p="color" aria-label="צבע הטקסט" title="צבע הטקסט"><span class="dot" style="background:${b.color || 'var(--ink)'}"></span>▾</button>${b.icon ? `${sep}<button type="button" class="tb wide" data-ed="noicon" title="הסרת האייקון של השדה">אייקון ✕</button>` : ''}`;
     let pop = '';
     if (ed.pop === 'font') pop = `<div class="pop fonts" role="listbox">${L.FONTS.map(f => `<button type="button" role="option" aria-selected="${f.id === b.font}" class="${f.id === b.font ? 'on' : ''}" data-ed="font" data-v="${f.id}" style="font-family:${f.css}"><span>${esc(f.label)}</span><em>${f.he ? 'עברית + English' : 'English'}</em><b>${f.he ? 'שלום Abc' : 'Hello Abc'}</b></button>`).join('')}</div>`;
     if (ed.pop === 'color') pop = `<div class="pop colors"><div class="swt">${SWATCHES.map(c => `<button type="button" class="${b.color === c ? 'on' : ''}" data-ed="color" data-c="${c}" style="background:${c}" aria-label="${c}"></button>`).join('')}</div>
@@ -448,6 +452,7 @@ export function openEditor(cfg) {
         });
         paint();
       }
+      else if (a === 'noicon' && b.icon) { mutate(() => { (ed.stashIcon ||= {})[bidOf(b)] = b.icon; delete b.icon; }); paint(); }
       else if (a === 'upload') ov.querySelector('#ly-file').click();
       else if (a === 'fieldreset' && !isBox(b) && !isSp(b) && !isEl(b)) mutate(() => { const d = L.newBlock(b.f, ed.view); Object.keys(b).forEach(k => delete b[k]); Object.assign(b, clone(d)); }), paint();
     }
@@ -472,6 +477,14 @@ export function openEditor(cfg) {
   });
   ov.addEventListener('change', async e => {
     const el = e.target;
+    if (el.dataset.ed === 'icontog') {
+      const b = cur(); if (!b) return;
+      mutate(() => {
+        if (el.checked) b.icon = ed.stashIcon?.[bidOf(b)] || { k: L.newBlock(b.f, ed.view).icon?.k || 'star', pos: 'start', size: 20, ...(L.newBlock(b.f, ed.view).icon?.color ? { color: L.newBlock(b.f, ed.view).icon.color } : {}) };
+        else { (ed.stashIcon ||= {})[bidOf(b)] = b.icon; delete b.icon; }
+      }); paint(); return;
+    }
+    if (el.dataset.ed === 'btntog') { const b = cur(); if (!b) return; mutate(() => { if (el.checked) delete b.nobtn; else b.nobtn = true; }); paint(); return; }
     if (el.dataset.ed === 'wrap') { const b = cur(); if (!b) return; mutate(() => { b.wrap = el.checked; }); paint(); return; }
     if (el.dataset.ed === 'szv') { paintPanel(); return; }
     if (el.id !== 'ly-file' || !el.files[0]) return;

@@ -225,3 +225,6 @@ body.ly-open{overflow:hidden}
 .ly-row .nm .elprev{grid-row:1 / span 2;margin:0;width:22px}
 .ly-row .nm .nt,.ly-row .nm small{grid-column:2}
 .ly-row.gone .nm{grid-template-columns:1fr}.ly-row.gone .nm small{grid-column:1}
+
+.chk.big{font-size:14px;font-weight:700;padding:8px 10px;border:1.5px solid var(--e-line);border-radius:10px;background:#fff}
+.chk.big input{width:18px;height:18px}
