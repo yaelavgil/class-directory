@@ -159,3 +159,15 @@ body.ly-open{overflow:hidden}
 .ly-tb.dock .pop{position:fixed;inset-inline:8px;bottom:62px;top:auto;max-width:none;min-width:0}
 @media (max-width:760px){.ly-live{width:min(300px,100%)}}
 @media (prefers-reduced-motion:reduce){.lyed *{transition:none!important}}
+
+/* flex layout controls */
+.chk{display:flex;align-items:center;gap:8px;font-weight:600;padding:4px 0}
+.chk input{width:auto;accent-color:var(--e-acc)}
+.flexsec{padding-top:14px;border-top:1px solid var(--e-line);display:grid;gap:4px}
+.flexsec .sub{margin:10px 0 0}
+.flexsec .seg button{font-size:12px;padding:5px 2px}
+.lyed .lb .rz{position:absolute;inset-block:18% 18%;left:-5px;width:9px;border-radius:5px;background:var(--e-sel);cursor:ew-resize;pointer-events:auto!important;touch-action:none;box-shadow:0 0 0 2px #fff;z-index:5}
+.lyed .lb .rz::after{content:'';position:absolute;inset:35% 3px;border-inline:1.5px solid #fff}
+.lyed .ly-stage .lb .rz{pointer-events:auto}
+.seg.sm{flex-wrap:wrap}
+.lyed .ly-live .lb,.lyed .ly-sheet .lb{min-width:24px}

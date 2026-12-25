@@ -6,7 +6,7 @@
 const V = new URL(import.meta.url).search;
 const clone = o => JSON.parse(JSON.stringify(o));
 const SWATCHES = ['#2a2a33', '#5d6273', '#ffffff', '#4f6fb3', '#7553b0', '#b5567a', '#c0392b', '#e8a33d', '#a8742a', '#3d8a5d', '#2a9d8f', '#000000'];
-const WIDTHS = [[100, 'מלא'], [50, 'חצי'], [33, 'שליש']];
+const WIDTHS = [[100, 'מלא'], [75, '¾'], [50, 'חצי'], [33, 'שליש'], [25, 'רבע']];
 const VIEWS = [['card', 'כרטיס'], ['detail', 'כרטיס פתוח']];
 const ALIGN_ICON = {
   start: '<path d="M4 6h16M10 12h10M6 18h14"/>',
@@ -120,13 +120,26 @@ export function openEditor(cfg) {
     $('.ly-stage').scrollTop = keep;
   }
   const outP = (n, lo, hi) => `min="${lo}" max="${hi}" value="${n}"`;
+  function flexSection() {
+    const v = ed.draft[ed.view];
+    return `<section class="flexsec"><h3>פריסת השורות (${ed.view === 'card' ? 'כרטיס' : 'כרטיס פתוח'})</h3>
+      <div class="slide"><span>רווח בין שדות</span><input type="range" data-ed="gap" ${outP(v.gap, 0, 40)}><output>${v.gap}</output></div>
+      <h3 class="sub">פיזור השדות בשורה</h3><div class="seg sm">${L.FLEX_JUSTIFY.map(([k, l]) => `<button type="button" class="${v.justify === k ? 'on' : ''}" data-ed="cj" data-v="${k}">${l}</button>`).join('')}</div>
+      <h3 class="sub">יישור אנכי בשורה</h3><div class="seg sm">${L.FLEX_ITEMS.map(([k, l]) => `<button type="button" class="${v.items === k ? 'on' : ''}" data-ed="ci" data-v="${k}">${l}</button>`).join('')}</div></section>`;
+  }
   function paintPanel() {
     const b = cur(), p = $('.ly-panel');
-    if (!b) { p.innerHTML = `<div class="empty"><b>בחרו שדה</b><p>לוחצים על שדה בכרטיס או ברשימה כדי לעצב אותו.<br>פונט, גודל, צבע ויישור נמצאים בסרגל שצף מעל השדה.</p></div>`; return; }
+    if (!b) { p.innerHTML = `<div class="empty"><b>בחרו שדה</b><p>לוחצים על שדה בכרטיס או ברשימה כדי לעצב אותו.<br>פונט, גודל, צבע ויישור נמצאים בסרגל שצף מעל השדה.</p></div>${flexSection()}`; return; }
     const fd = L.FIELDS[b.f], photo = b.f === 'photo', hasText = !photo && b.f !== 'memories';
     const ic = b.icon;
     p.innerHTML = `<h2>${esc(fd.label)}</h2>
-      <section><h3>רוחב</h3><div class="seg">${WIDTHS.map(([w, l]) => `<button type="button" class="${b.w === w ? 'on' : ''}" data-ed="w" data-v="${w}">${l}</button>`).join('')}</div></section>
+      <section><h3>רוחב בשורה</h3><div class="seg">${WIDTHS.map(([w, l]) => `<button type="button" class="${b.w === w ? 'on' : ''}" data-ed="w" data-v="${w}">${l}</button>`).join('')}</div>
+        <div class="slide"><input type="range" data-ed="wslide" ${outP(b.w, 10, 100)}><output>${b.w}%</output></div>
+        <p class="hint">אפשר גם לגרור את הקצה השמאלי של השדה בתצוגה.</p></section>
+      <section><h3>מיקום בשורה</h3>
+        <label class="chk"><input type="checkbox" data-ed="grow" ${b.grow ? 'checked' : ''}> להתמלא בשארית השורה</label>
+        <label class="chk"><input type="checkbox" data-ed="nl" ${b.nl ? 'checked' : ''}> להתחיל שורה חדשה</label>
+        <div class="seg sm" role="group" aria-label="יישור אנכי בשורה">${[['', 'כמו השורה'], ...L.FLEX_ITEMS].map(([v, l]) => `<button type="button" class="${(b.self || '') === v ? 'on' : ''}" data-ed="self" data-v="${v}">${l}</button>`).join('')}</div></section>
       ${photo || hasText ? `<section><h3>${photo ? 'גודל התמונה' : 'גודל הטקסט'}</h3><div class="slide"><input type="range" data-ed="size" ${photo ? outP(b.sz, 20, 100) : outP(b.fs, 10, 64)}><output>${photo ? b.sz + '%' : b.fs}</output></div></section>` : ''}
       ${photo ? `<section><h3>צורת התמונה</h3><div class="masks">${L.MASK_KEYS.map(m => `<button type="button" class="${b.mask === m ? 'on' : ''}" data-ed="mask" data-v="${m}" title="${L.MASKS[m][0]}" aria-label="${L.MASKS[m][0]}">${L.maskPreview(m)}</button>`).join('')}</div></section>` : ''}
       ${photo ? '' : `<section><h3>כותרת קטנה מעל השדה</h3><input type="text" data-ed="label" maxlength="30" value="${esc(b.label || '')}" placeholder="בלי כותרת"></section>`}
@@ -141,6 +154,7 @@ export function openEditor(cfg) {
           <div class="slide"><span>גודל</span><input type="range" data-ed="isize" ${outP(ic.size, 10, 64)}><output>${ic.size}</output></div>
           ${L.ICONS[ic.k] ? `<div class="icol"><span>צבע האייקון</span><div class="swt">${['', ...SWATCHES.slice(1, 11)].map(c => `<button type="button" class="${(ic.color || '') === c ? 'on' : ''}" data-ed="icolor" data-c="${c}" style="${c ? `background:${c}` : ''}" title="${c || 'כמו הטקסט'}" aria-label="${c || 'כמו הטקסט'}">${c ? '' : 'A'}</button>`).join('')}</div></div>` : ''}` : ''}
         <p class="hint">אפשר להעלות תמונה קטנה משלכם (עד ${L.ICON_MAX_COUNT}). היא מוקטנת ל-64 פיקסלים.</p></section>`}
+      ${flexSection()}
       <section class="foot"><button type="button" class="ly-btn quiet" data-ed="fieldreset">איפוס השדה לברירת המחדל</button></section>`;
   }
   function paintTb() {
@@ -248,8 +262,10 @@ export function openEditor(cfg) {
     else if (a === 'original') {
       if (!confirm('לחזור לעיצוב המקורי של הכרטיסים?\nהעיצוב שבנית יימחק מכל הכרטיסים.')) return;
       try { await cfg.onReset(); ed.dirty = false; close(false); } catch (err) { console.error(err); toast('לא הצלחנו לחזור לעיצוב המקורי'); }
-    } else if (b) {
+    } else if (a === 'cj' || a === 'ci') { mutate(() => { ed.draft[ed.view][a === 'cj' ? 'justify' : 'items'] = v; }); paint(); }
+    else if (b) {
       if (a === 'w') mutate(() => { b.w = +v; }), paint();
+      else if (a === 'self') mutate(() => { if (v) b.self = v; else delete b.self; }), paint();
       else if (a === 'align') mutate(() => { b.align = v; }), repaintLive(), paintPanel();
       else if (a === 'bold') mutate(() => { b.bold = !b.bold; }), repaintLive();
       else if (a === 'italic') mutate(() => { b.italic = !b.italic; }), repaintLive();
@@ -272,14 +288,20 @@ export function openEditor(cfg) {
   ov.addEventListener('input', e => {
     const el = e.target, a = el.dataset.ed, b = cur(); if (!a) return;
     if (a === 'kid') { ed.kidId = el.value; paintStage(); paintTb(); return; }
+    if (a === 'gap') { mutate(() => { ed.draft[ed.view].gap = +el.value; }, 'gap'); el.nextElementSibling.textContent = el.value; paintStage(); paintTb(); return; }
     if (!b) return;
     if (a === 'size') { mutate(() => setSize(b, +el.value), 'size'); el.nextElementSibling.textContent = b.f === 'photo' ? b.sz + '%' : b.fs; repaintLive(); }
+    else if (a === 'wslide') { mutate(() => { b.w = +el.value; }, 'w'); el.nextElementSibling.textContent = b.w + '%'; paintStage(); paintTb(); }
     else if (a === 'isize' && b.icon) { mutate(() => { b.icon.size = +el.value; }, 'isize'); el.nextElementSibling.textContent = b.icon.size; paintStage(); }
     else if (a === 'label') { mutate(() => { const t = el.value.replace(/[<>]/g, '').slice(0, 30); if (t.trim()) b.label = t.trim(); else delete b.label; }, 'label'); paintStage(); }
     else if (a === 'colorpick') { mutate(() => { b.color = el.value; }, 'color'); paintStage(); const d = $('.ly-tb .dot'); if (d) d.style.background = el.value; }
   });
   ov.addEventListener('change', async e => {
     const el = e.target;
+    if (el.dataset.ed === 'grow' || el.dataset.ed === 'nl') {
+      const b = cur(); if (!b) return;
+      mutate(() => { if (el.checked) b[el.dataset.ed] = true; else delete b[el.dataset.ed]; }); paint(); return;
+    }
     if (el.id !== 'ly-file' || !el.files[0]) return;
     const f = el.files[0]; el.value = '';
     const b = cur(); if (!b) return;
@@ -298,6 +320,12 @@ export function openEditor(cfg) {
     const lb = e.target.closest('.ly-live .lb[data-b], .ly-sheet .lb[data-b]');
     const row = e.target.closest('.ly-row:not(.dim)');
     const grip = e.target.closest('.grip');
+    const rz = e.target.closest('[data-rz]');
+    if (rz) {
+      const lb = rz.closest('.lb'), b = cur(), host = lb.parentElement;
+      if (b) { drag = { rz: true, b, host, lb, w0: b.w, x0: e.clientX, pid: e.pointerId, on: true }; ov.setPointerCapture?.(e.pointerId); ov.classList.add('is-dragging'); e.preventDefault(); }
+      return;
+    }
     if (e.target.closest('button,input,select,.ly-tb')) return;
     if (lb && e.pointerType !== 'touch') drag = { id: lb.dataset.b, item: lb, sel: '.ly-live .lb[data-b], .ly-sheet .lb[data-b]', key: 'b' };
     else if (row && (e.pointerType !== 'touch' || grip)) drag = { id: row.dataset.row, item: row, sel: '.ly-row:not(.dim)', key: 'row' };
@@ -305,6 +333,13 @@ export function openEditor(cfg) {
   });
   ov.addEventListener('pointermove', e => {
     if (!drag || e.pointerId !== drag.pid) return;
+    if (drag.rz) {   // the block's left edge is the handle: pulling it left widens the block (the page is right-to-left)
+      const total = drag.host.getBoundingClientRect().width;
+      let w = drag.w0 + (-(e.clientX - drag.x0) / total) * 100;
+      w = Math.max(10, Math.min(100, Math.round(w / 5) * 5));
+      if (w !== drag.b.w) { mutate(() => { drag.b.w = w; }, 'w'); const o = $('.ly-panel [data-ed=wslide]'); if (o) { o.value = w; o.nextElementSibling.textContent = w + '%'; } paintStage(); $('.ly-tb') && paintTb(); drag.lb = $(`.ly-stage .lb[data-b="${ed.sel}"]`); drag.host = drag.lb?.parentElement || drag.host; }
+      return;
+    }
     const dx = e.clientX - drag.x0, dy = e.clientY - drag.y0;
     if (!drag.on) {
       if (Math.hypot(dx, dy) < 6) return;
@@ -321,6 +356,7 @@ export function openEditor(cfg) {
   const endDrag = e => {
     if (!drag || e.pointerId !== drag.pid) return;
     const d = drag; drag = null;
+    if (d.rz) { ov.classList.remove('is-dragging'); ed.justDragged = true; setTimeout(() => { ed.justDragged = false; }, 60); paintPanel(); return; }
     ov.classList.remove('is-dragging'); ov.querySelectorAll('.drop').forEach(n => n.classList.remove('drop'));
     if (!d.on) return;
     d.item.style.transform = ''; d.item.style.pointerEvents = ''; d.item.classList.remove('dragging');

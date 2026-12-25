@@ -449,8 +449,9 @@ dialog.admin-dlg::backdrop{background:rgba(25,35,70,.22)}
 /* ---------- card layout from the editor (dir.layout): blocks on a 6-column grid, one block per field ---------- */
 .card.lc{display:block;text-align:start;padding:12px;cursor:pointer;font-family:var(--ui);font-weight:400}
 .card.lc .editbtn,.card.lc .flag{z-index:3}
-.lgrid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px 6px;align-items:start}
-.lb{grid-column:span var(--span,6);display:flex;align-items:center;justify-content:var(--jc,center);gap:6px;min-width:0;line-height:1.15}
+.lgrid{--gap:8px;display:flex;flex-wrap:wrap;gap:var(--gap);justify-content:var(--cj,flex-start);align-items:var(--ai,flex-start)}
+.lbr{flex:0 0 100%;height:0;margin:calc(var(--gap) * -1) 0 0}
+.lb{flex:0 1 calc(var(--w,100) * 1% - var(--gap) * (1 - var(--w,100) / 100));display:flex;align-items:center;justify-content:var(--jc,center);gap:6px;min-width:0;line-height:1.15}
 .lb.ic-top{flex-direction:column;gap:2px}
 .lbody{min-width:0;display:grid;gap:2px;justify-items:var(--ta,center);max-width:100%}
 .lval{display:grid;gap:3px;justify-items:var(--ta,center);min-width:0;max-width:100%}
@@ -461,9 +462,7 @@ a.lt:hover{text-decoration:underline}
 .lb .ph,.lb .parents{font-size:1em}
 .lb .pname,.lb .num{font-family:inherit;font-size:1em;font-weight:inherit;color:inherit}
 .lb .ph{justify-items:var(--ta,center)}
-.lparents{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:8px;width:100%;justify-items:var(--ta,center)}
-.lsheet .lparents,.lsheet .lval:has(.crow){display:block;width:100%}
-.lsheet .lval:has(.crow),.lsheet .lparents{width:100%}
+.lsheet .lval:has(.crow){display:block;width:100%}
 .lsheet .lb:has(.crow){display:block}
 .lsheet .lb:has(.crow) .lbody,.lsheet .lb:has(.crow) .lval{justify-items:stretch}
 .lsheet .lb:has(.crow) .cnum{font-size:.95em}
@@ -479,7 +478,6 @@ a.lt:hover{text-decoration:underline}
 .lshots{display:flex;gap:12px;flex-wrap:wrap;justify-content:var(--jc,center)}
 .lb .bday{font-size:12px;font-family:var(--ui);color:var(--ink);font-weight:700}
 .lsheet{padding:22px 18px 0;background:linear-gradient(var(--bg) 0 74px,#fff 74px)}
-dialog.sheet.ly .lsheet .lgrid{gap:10px 8px}
 .shot .sbox{display:block;width:72px;height:72px;border-radius:12px;overflow:hidden;background:#eef1f8}
 .shot .sbox img{width:100%;height:100%;object-fit:cover}
 @media (max-width:560px){.card.lc{display:block}}
@@ -497,3 +495,6 @@ dialog.sheet.ly .lsheet .lgrid{gap:10px 8px}
 .chip-btn.add:hover{background:rgba(255,255,255,.55)}
 .optset .subopt{margin-top:10px;padding-top:10px;border-top:1px dashed #d6dae5;display:grid;gap:6px}
 .optset .subopt .lbl{margin:0 0 2px;font-weight:700}
+.lb.narrow .cbtn{min-width:0;padding:8px}.lb.narrow .cbtn span{display:none}
+.lb.narrow .crow{grid-template-columns:minmax(0,1fr) auto auto;gap:6px}
+.lb.narrow .cnum{font-size:.85em;white-space:nowrap}

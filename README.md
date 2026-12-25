@@ -26,7 +26,8 @@ Live: https://yaelavgil.github.io/class-directory/
 - Background doodles (`app/doodles.js`): sets, per-doodle position (drag and drop), layer (behind the cards by default, or above), opacity (default 80%, global and per doodle). Edited in a draft with a live preview; saved to `dir.bg` only on confirm. More sets: one entry in `DOODLE_SETS`.
 - Card designer, tab "עורך" (admin toolbar, `app/editor.js` + `app/layout.js`, loaded on demand): one layout for every card, saved as `dir.layout`
   (`{v:1, icons, card:{blocks}, detail:{blocks}}`; "card" = the card in the grid, "detail" = the open card). A field with no block in a view is not shown there.
-  Per block: width (full/half/third), size, font (12, Hebrew + English), bold/italic, align, colour, label, icon (18 built in, or up to 8 uploaded, 64px/8KB) and, for the photo, a mask shape.
+  Layout is a real flexbox per view: free width 10–100% (drag the selected field's edge), fill the rest of the line, start a new line, vertical align per field, gap and row distribution per view; each parent (up to 3) is its own field.
+  Per block: size, font (12, Hebrew + English), bold/italic, align, colour, label, icon (18 built in, or up to 8 uploaded, 64px/8KB) and, for the photo, a mask shape.
   Drag to reorder (list or preview), floating text toolbar, undo/redo, draft until "שמירה והחלה על כולם". No `dir.layout` = the original `card()` / `contactSheet()`;
   "חזרה לעיצוב המקורי" writes `layout:null`. Everything read from the document goes through `cleanLayout()` (whitelists + ranges). Writing it needs no rules change (`dirs/{d}` update is admin-only).
   Lazy Google Fonts: only the fonts a layout uses are loaded. On a designed card, a click anywhere opens the open card.
