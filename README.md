@@ -21,6 +21,12 @@ Live: https://yaelavgil.github.io/class-directory/
 - Admins can unlink, remove and **block** an email (`dirs/{d}/blocked/{email}`, checked by the rules) and see who joined recently. The Auth account itself cannot be deleted without a server (Blaze); removal + block cuts all access.
 - Before linking, a parent finds their child by typing in ONE field: matching names appear as they type (type-ahead over `lookup/_names`: names + card ids only, no parents or contact details, readable by any signed-in, unblocked person). Picking a name loads that child's hashed entry (`lookup/{key}`) for the confirm screen (child's name + parent names only). An unreachable index is reported as such, never as "not found". Built by `app/names.js`, kept in step by an admin's open page.
 - Background doodles (`app/doodles.js`): sets, per-doodle position (drag and drop), layer (behind the cards by default, or above), opacity (default 80%, global and per doodle). Edited in a draft with a live preview; saved to `dir.bg` only on confirm. More sets: one entry in `DOODLE_SETS`.
+- Card designer, tab "עורך" (admin toolbar, `app/editor.js` + `app/layout.js`, loaded on demand): one layout for every card, saved as `dir.layout`
+  (`{v:1, icons, card:{blocks}, detail:{blocks}}`; "card" = the card in the grid, "detail" = the open card). A field with no block in a view is not shown there.
+  Per block: width (full/half/third), size, font (12, Hebrew + English), bold/italic, align, colour, label, icon (18 built in, or up to 8 uploaded, 64px/8KB) and, for the photo, a mask shape.
+  Drag to reorder (list or preview), floating text toolbar, undo/redo, draft until "שמירה והחלה על כולם". No `dir.layout` = the original `card()` / `contactSheet()`;
+  "חזרה לעיצוב המקורי" writes `layout:null`. Everything read from the document goes through `cleanLayout()` (whitelists + ranges). Writing it needs no rules change (`dirs/{d}` update is admin-only).
+  Lazy Google Fonts: only the fonts a layout uses are loaded. On a designed card, a click anywhere opens the open card.
 - A signed-in, linked user sees a personal hello above the cards: time of day + first name, "הכיתה של {child}" (from their own link) and the class name the admin set.
 - An admin cannot change their own role or remove their own membership (rules + UI), so no one can demote themself by mistake.
 - One folder per directory (`d3-2026/`) so each class has its own link, tab title, favicon and WhatsApp preview.
@@ -28,7 +34,7 @@ Live: https://yaelavgil.github.io/class-directory/
 - `?demo` on any page runs an offline demo with a persona switcher, on `app/demo-seed.json` (fictional). `?demo&fiction` forces the fictional roster even when a local `seed.local.json` exists.
 
 ```
-app/            shared app (app.js, api-firebase.js, api-mock.js, names.js, photo.js, text.js, slots.js, style.css, config.js)
+app/            shared app (app.js, api-firebase.js, api-mock.js, names.js, photo.js, text.js, slots.js, layout.js, editor.js, editor.css, style.css, config.js)
 tests/          rules.test.mjs — Firebase-emulator scenarios for firestore.rules (see header for how to run)
 app/demo-seed.json  fictional roster the published ?demo runs on
 templates/      page / og image / icon templates used by build.py

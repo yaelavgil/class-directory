@@ -20,6 +20,7 @@ const { openViewer, openCropper, pickImage, shrinkDataUrl } = await mod('./photo
 const { wireTextFields, cleanTextFields, sanitizeText } = await mod('./text.js');
 const { buildLookup, searchNames } = await mod('./names.js');
 const { DOODLE_SETS, cleanBg, resolveDoodles, doodlesHtml } = await mod('./doodles.js');
+const L = await mod('./layout.js');
 import { PHOTO_SLOTS, THUMB } from './slots.js';
 
 // ---------------- helpers ----------------
@@ -136,6 +137,14 @@ const clearSubs = () => { st.unsub.forEach(u => u()); st.unsub = []; };
 document.addEventListener('change', e => {
   if (e.target.name === 'color' && e.target.closest('form[data-form=settings]')) document.documentElement.dataset.color = e.target.value;
 });
+
+// The card layout the admin designed in the editor (dir.layout). Without one, card() and contactSheet() draw the original.
+let layoutRaw, layoutClean = null;
+const layout = () => { const r = st.dir?.layout; if (r !== layoutRaw) { layoutRaw = r; layoutClean = L.cleanLayout(r); } return layoutClean; };
+// What layout.js needs from this file to draw a field (it never imports app.js).
+const layoutHelpers = () => ({ esc, I, fullName, fmtBirth, daysToBirthday, ageOf, mapsUrl, city: st.dir?.city, phoneLine, phoneOk, fmtPhone, digits, intl,
+  PHOTO_SLOTS, genders: GENDERS, fieldsOn: fields });
+
 function applyTheme() {
   document.documentElement.dataset.color = st.dir?.color || 'sky';
   if (st.dir) document.title = `דף קשר · ${classLabel(st.dir.title)}`;
@@ -508,6 +517,7 @@ function dirView() {
       <button class="chip-btn" data-act="admin" data-tab="members">משתמשים</button>
       <button class="chip-btn" data-act="admin" data-tab="roster">רשימת שמות</button>
       <button class="chip-btn" data-act="admin" data-tab="settings">הגדרות</button>
+      <button class="chip-btn" data-act="layoutedit" title="עיצוב הכרטיס של כולם">✎ עורך</button>
       <button class="chip-btn" data-act="invite">🔗 קישור להזמנה</button>` : ''}
   </div>
   <section class="grid">
@@ -567,6 +577,10 @@ function contactSheet(k) {
     </div>` : '';
   const parents = (k.parents || []).filter(p => p.phone || p.name);
   const shots = f.memories ? PHOTO_SLOTS.filter(s => k[s.field]) : [];
+  const actions = `${!k.verified && isParentOf(k) ? `<button class="btn wide" data-act="verify" data-id="${k.id}">✓ הפרטים נכונים</button>` : ''}
+    ${!k.verified && !isParentOf(k) ? `<p class="hint pad">הפרטים האלה עוד לא אושרו על ידי ההורים.</p>` : ''}
+    ${canEdit(k) ? `<button class="btn ghost wide" data-act="edit" data-id="${k.id}">${I.edit} עריכת הפרטים</button>` : ''}`;
+  if (layout()) return openDialog(`${L.sheetHtml(layout(), k, layoutHelpers())}${actions}`, 'sheet ly');
   const d = openDialog(`
     <div class="sh-head">
       ${f.photo ? `<button class="sh-photo" data-act="photo" data-id="${k.id}" aria-label="הגדלת התמונה">${k.photo ? `<img src="${esc(k.photo)}" alt="">` : `<span class="initials">${esc((k.first || '?')[0])}</span>`}</button>` : ''}
@@ -578,9 +592,7 @@ function contactSheet(k) {
     ${f.address && k.address ? `<section class="cgroup"><h3>כתובת</h3><a class="caddr" href="${mapsUrl(k.address, st.dir.city)}" target="_blank" rel="noopener">${I.house}<span>${esc(k.address)}</span><em>פתיחה במפות ›</em></a></section>` : ''}
     ${shots.length ? `<section class="cgroup"><h3>תמונות משנים קודמות</h3><div class="shots">${shots.map(s => `
       <div class="shot"><button data-act="slotview" data-id="${k.id}" data-slot="${s.slot}" aria-label="${esc(s.label)} של ${esc(fullName(k))}"><img src="${esc(k[s.field])}" alt=""></button><span>${esc(s.short)}</span></div>`).join('')}</div></section>` : ''}
-    ${!k.verified && isParentOf(k) ? `<button class="btn wide" data-act="verify" data-id="${k.id}">✓ הפרטים נכונים</button>` : ''}
-    ${!k.verified && !isParentOf(k) ? `<p class="hint pad">הפרטים האלה עוד לא אושרו על ידי ההורים.</p>` : ''}
-    ${canEdit(k) ? `<button class="btn ghost wide" data-act="edit" data-id="${k.id}">${I.edit} עריכת הפרטים</button>` : ''}
+    ${actions}
   `, 'sheet');
   return d;
 }
@@ -590,6 +602,7 @@ function card(k) {
   const days = f.birth ? daysToBirthday(k.birth) : null;
   const bday = days === 0 ? `<span class="bday">🎉 יום הולדת היום!</span>` : days !== null && days <= 14 ? `<span class="bday">🎈 יום הולדת בעוד ${days} ימים</span>` : '';
   const parents = (k.parents || []).filter(p => p.name || p.phone);
+  if (layout()) return L.cardHtml(layout(), k, layoutHelpers(), { extras: `${canEdit(k) ? `<button class="editbtn" data-act="edit" data-id="${k.id}" aria-label="עריכת ${esc(fullName(k))}">${I.edit}</button>` : ''}${!k.verified ? `<span class="flag">ממתין לאישור ההורים</span>` : ''}` });
   return `<article class="card">
     ${canEdit(k) ? `<button class="editbtn" data-act="edit" data-id="${k.id}" aria-label="עריכת ${esc(fullName(k))}">${I.edit}</button>` : ''}
     ${!k.verified ? `<span class="flag">ממתין לאישור ההורים</span>` : ''}
@@ -934,6 +947,14 @@ const onAction = guard(async el => {
   else if (a === 'verified') { await api.refreshUser(); if (st.user && !st.user.verified) toast('המייל עוד לא אומת. לחצו על הקישור במייל ונסו שוב'); }
   else if (a === 'resendverify') { await api.resendVerification(); toast('שלחנו שוב'); }
   else if (a === 'bgedit') bgStart();
+  else if (a === 'layoutedit') {
+    const { openEditor } = await mod('./editor.js');
+    openEditor({
+      L, H: layoutHelpers(), layout: layout(), saved: !!layout(), kids: () => liveKids(), toast, V,
+      onSave: async lay => { await api.updateDir(st.dirId, { layout: lay }); toast('העיצוב נשמר ונוסף לכל הכרטיסים ✓'); },
+      onReset: async () => { await api.updateDir(st.dirId, { layout: null }); toast('חזרנו לעיצוב המקורי'); },
+    });
+  }
   else if (a === 'bgset') {
     const k = el.dataset.set;
     if (!k) st.bgDraft.off = true;
@@ -1083,6 +1104,10 @@ const onAction = guard(async el => {
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]');
   if (el && el.tagName !== 'INPUT' && el.tagName !== 'SELECT') onAction(el);
+  else if (!el && !e.target.closest('a,button,input,select,textarea')) {   // a designed card opens on a click anywhere on it
+    const k = st.kids.find(x => x.id === e.target.closest('[data-open]')?.dataset.open);
+    if (k) contactSheet(k);
+  }
 });
 
 document.addEventListener('submit', e => {
