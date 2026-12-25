@@ -65,11 +65,12 @@ const FIELD_DEFS = [
   ['address', 'כתובת'],
   ['kidPhone', 'הנייד של הילד/ה'],
   ['bookName', 'השם המלא לכתיבה מדויקת'],
-  ['gender', 'בן / בת'],
+  ['gender', 'מגדר (רשות)'],
   ['memories', 'תמונת תינוקות ותמונה מכיתה א׳'],
 ];
-const FIELD_DEFAULTS = Object.fromEntries(FIELD_DEFS.map(([k]) => [k, true]));
-const GENDERS = [['f', 'בת'], ['m', 'בן'], ['x', 'אחר']];
+const FIELD_DEFAULTS = { ...Object.fromEntries(FIELD_DEFS.map(([k]) => [k, true])), gender: false };   // gender is opt-in
+// [value, label on the card, pronouns shown in the form]. 'x' is the neutral option (they/them); an empty value means "not stated".
+const GENDERS = [['f', 'בת', 'היא'], ['m', 'בן', 'הוא'], ['x', 'they', 'they/them']];
 const BOOKNAME_MAX = 40;
 const toast = msg => {
   const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg;
@@ -703,7 +704,7 @@ function kidDialog(k, opts = {}) {
           <input name="bookName" value="${esc(bookName)}" data-maxlen="${BOOKNAME_MAX}" ${k.bookName ? '' : 'data-mirror="1"'}>
           <small class="hint">כך הוא ייכתב בכל דף מודפס שיֵצא מהכיתה. ברירת המחדל היא השם הפרטי ושם המשפחה.</small></label>` : ''}
         ${f.birth ? `<label>תאריך לידה<input type="date" name="birth" value="${esc(k.birth)}"></label>` : ''}
-        ${f.gender ? `<label>בן / בת<select name="gender"><option value="">—</option>${GENDERS.map(([v, l]) => `<option value="${v}" ${k.gender === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>` : ''}
+        ${f.gender ? `<label>מגדר (לא חובה)<select name="gender"><option value="">לא מציינים</option>${GENDERS.map(([v, l, p]) => `<option value="${v}" ${k.gender === v ? 'selected' : ''}>${l} (${p})</option>`).join('')}</select></label>` : ''}
         ${f.kidPhone ? `<label>הנייד של הילד/ה<input type="tel" name="kidPhone" value="${esc(k.kidPhone)}" dir="ltr" placeholder="אם יש"></label>` : ''}
         ${f.address ? `<label class="span2 sharedaddr">כתובת<input name="address" value="${esc(k.address)}" placeholder="רחוב ומספר, יישוב" data-maxlen="60"></label>
         <label class="span2 chk"><input type="checkbox" name="sameaddr" ${sep ? '' : 'checked'}> כתובת אחת למשפחה<small class="hint">אם ההורים גרים בכתובות שונות, מכבים וממלאים כתובת לכל הורה.</small></label>` : ''}

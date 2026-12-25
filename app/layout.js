@@ -19,7 +19,7 @@ export const FIELDS = {
   parent1: { label: 'הורה ראשון', set: null, parent: 0 },
   parent2: { label: 'הורה שני', set: null, parent: 1 },
   parent3: { label: 'הורה שלישי', set: null, parent: 2 },
-  gender: { label: 'בן / בת', set: 'gender' },
+  gender: { label: 'מגדר', set: 'gender' },
   memories: { label: 'תמונות משנים קודמות', set: 'memories', kind: 'photo' },
 };
 export const FIELD_ORDER = Object.keys(FIELDS);

@@ -67,7 +67,7 @@ Test in `?demo&fiction` only; real children's photos go in only on the live site
 photo, babyPhoto, grade1Photo, order`
 
 - `bookName` is the spelling to print, offered pre-filled from the name for the parent to confirm.
-- `gender` is `f` / `m` / `x`, because Hebrew phrasing depends on it.
+- `gender` is optional and off by default (a setting per directory). Values: `f` / `m` / `x` (`x` = neutral, shown as they / they/them) or empty for not stated. The form never forces a choice.
 - `photo` is the 480px card crop; `babyPhoto` and `grade1Photo` are 144px thumbnails only.
   Each photo's 1200px original and framing live in their own document — `dirs/{d}/photos/{kidId}`
   for the card photo, `dirs/{d}/kids/{kidId}/assets/{slot}` for the rest — because a Firestore
