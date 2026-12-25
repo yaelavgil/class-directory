@@ -186,3 +186,42 @@ body.ly-open{overflow:hidden}
 .sep.del{color:#a9323f}
 .pills.big{display:flex;gap:6px;flex-wrap:wrap}.pills.big .pill{padding:6px 12px;font-size:13px}
 .lbicon{min-height:20px}
+
+/* ---- the box tree ---- */
+.lyed .lbx,.lyed .lsp{cursor:pointer;position:relative}
+.lyed .lbx:not(.root){outline:1.5px dashed rgba(59,130,246,.5);outline-offset:-1px;min-height:26px;border-radius:6px}
+.lyed .lbx:not(.root):hover{outline-style:solid}
+.lyed .lbx.sel{outline:2px solid var(--e-sel);outline-offset:1px;box-shadow:0 0 0 6px rgba(59,130,246,.14)}
+.lyed .lbx.root.sel{outline:2px solid var(--e-sel);outline-offset:-2px;box-shadow:none}
+.lyed .lbx.empty{min-height:44px;background:repeating-linear-gradient(135deg,rgba(59,130,246,.07) 0 8px,transparent 8px 16px)}
+.lyed .lbx.empty::after{content:'קופסה ריקה · גוררים אליה אלמנטים';position:absolute;inset:0;display:grid;place-items:center;font:600 11px var(--ui);color:var(--e-mute);text-align:center;padding:4px}
+.lyed .lsp{min-width:14px;min-height:14px;background:repeating-linear-gradient(90deg,rgba(59,130,246,.28) 0 2px,transparent 2px 6px);border-radius:4px;opacity:.7}
+.lyed .lsp.sel{opacity:1;box-shadow:0 0 0 2px var(--e-sel)}
+.lyed .ly-stage .lbx .rz,.lyed .ly-stage .lb .rz{pointer-events:auto}
+.lyed .lbx .rz{position:absolute;inset-block:18% 18%;left:-5px;width:9px;border-radius:5px;background:var(--e-sel);cursor:ew-resize;touch-action:none;box-shadow:0 0 0 2px #fff;z-index:5}
+.lbx.dragging,.lsp.dragging{z-index:50;opacity:.85;box-shadow:0 10px 26px rgba(20,25,50,.28)}
+.lbx.drop{outline:2px dashed var(--e-sel)!important;outline-offset:-3px;background-color:rgba(59,130,246,.08)}
+/* drop position bar (the page is right-to-left: "before" in a row is its right edge) */
+.dp-before.dp-row{box-shadow:5px 0 0 0 var(--e-sel)!important}.dp-after.dp-row{box-shadow:-5px 0 0 0 var(--e-sel)!important}
+.dp-before.dp-col{box-shadow:0 -5px 0 0 var(--e-sel)!important}.dp-after.dp-col{box-shadow:0 5px 0 0 var(--e-sel)!important}
+.ly-row.dp-before{box-shadow:0 -3px 0 0 var(--e-sel)}.ly-row.dp-after{box-shadow:0 3px 0 0 var(--e-sel)}
+/* layers list: indented tree */
+.ly-row{padding-inline-start:calc(10px + var(--d,0) * 16px)}
+.ly-row.is-box{background:#f3f6fd}
+.ly-row .elprev svg{width:18px;height:18px}
+.adds{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:8px 0 12px}
+.adds .ly-btn.add{width:100%;margin:0;padding:7px 6px;font-size:12.5px}
+/* sizing rows, as in the Wix inspector */
+.szrow{display:grid;grid-template-columns:44px minmax(0,1fr);gap:6px 8px;align-items:center;margin-bottom:8px}
+.szrow .seg{grid-column:2}
+.szrow .szv{grid-column:2;display:flex;align-items:center;gap:6px}
+.szrow .szv input{width:84px;padding:6px 8px}.szrow .szv em{font-style:normal;color:var(--e-mute);font-weight:700}
+.szl{font-weight:700;font-size:13px}
+.seg button svg{width:16px;height:16px;vertical-align:-3px;margin-inline-end:4px}
+.tb svg{width:18px;height:18px}
+.panel-grp,.grp{display:grid;gap:8px;border-top:1px solid var(--e-line);padding-top:14px}
+
+.ly-row .nm{display:grid;grid-template-columns:22px minmax(0,1fr);align-items:center;column-gap:6px}
+.ly-row .nm .elprev{grid-row:1 / span 2;margin:0;width:22px}
+.ly-row .nm .nt,.ly-row .nm small{grid-column:2}
+.ly-row.gone .nm{grid-template-columns:1fr}.ly-row.gone .nm small{grid-column:1}

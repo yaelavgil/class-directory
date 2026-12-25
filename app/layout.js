@@ -1,11 +1,10 @@
 // Card layout ("עורך"). One layout per directory, applied to every card (a repeater): dir.layout on the directory document.
-//   { v:1, icons:{ u1:'data:image/png;base64,…' }, card:{ blocks:[…] }, detail:{ blocks:[…] } }
-// "card" is the card in the grid, "detail" is the open card (contact sheet). A field that has no block in a view is not shown there.
-// Elements: a block is a field (f = the field, id = f) or a free icon (f:'icon', id:'i1'…) that is placed and sized on its own.
-// layout.deleted = fields removed for good (no block in either view). A field hidden from the card only keeps its block in 'detail'.
-// A block: { f, w:100|50|33, fs, sz, font, bold, italic, align, color, label, icon:{k,pos,size,color}, mask }
+//   { v:2, icons:{ u1:'data:image/png;base64,…' }, deleted:[fieldId…], card:{ root }, detail:{ root } }
+// "card" is the card in the grid, "detail" is the open card (contact sheet). Each view is a tree of flex boxes (see "the layout tree" below),
+// modelled on the Wix mobile widget builder: boxes are rows or columns, every element is Fill / Hug / Fixed / Percent, with align-self,
+// align-items, justify-content and gap. A field that has no node in a view is not shown there; layout.deleted = fields removed for good.
 // Nothing personal is stored here: the directory document is readable by anyone who has the link.
-// Everything read from the document goes through cleanLayout() — whitelists and ranges — before it is rendered.
+// Everything read from the document goes through cleanLayout() — whitelists and ranges — before it is rendered. Version 1 (a flat list of blocks) is converted.
 
 // ---------------- fields ----------------
 // set = the key in dir.settings.fields that can switch the field off (null: always available).
@@ -57,7 +56,7 @@ export function ensureFonts(ids) {
     document.head.append(l);
   }
 }
-export const fontsOf = L => [...new Set([...L.card.blocks, ...L.detail.blocks].map(b => b.font))];
+export const fontsOf = L => [...new Set(allLeaves(L).map(b => b.font).filter(Boolean))];
 
 // ---------------- icons (24px grid, drawn with the text colour) ----------------
 export const ICONS = {
@@ -106,35 +105,65 @@ const maskUrl = k => {
 };
 export const maskPreview = k => `<svg viewBox="0 0 100 100" fill="currentColor" aria-hidden="true">${MASKS[k][1]}</svg>`;
 
-// ---------------- defaults ----------------
-const blk = (f, o = {}) => ({ f, w: 100, align: 'center', font: 'ui', fs: 16, sz: 100, bold: false, italic: false, ...o });
-// The default draft the editor starts from. It approximates the original card; "חזרה לעיצוב המקורי" restores the exact original (no dir.layout).
-export const defaultBlocks = view => view === 'card' ? [
-  blk('photo', { mask: 'soft', sz: 100 }),
-  blk('name', { font: 'hand', fs: 32, bold: true }),
-  blk('birth', { font: 'hand', fs: 26, bold: true, icon: { k: 'balloon', pos: 'both', size: 22 } }),
-  blk('address', { font: 'hand', fs: 21, bold: true, icon: { k: 'house', pos: 'top', size: 18, color: '#b48ad6' } }),
-  blk('kidPhone', { font: 'hand', fs: 20, bold: true, icon: { k: 'mobile', pos: 'top', size: 18, color: '#5fc0c0' } }),
-  blk('parent1', { font: 'hand', fs: 20, bold: true, w: 50, bottom: true }),
-  blk('parent2', { font: 'hand', fs: 20, bold: true, w: 50, bottom: true }),
-] : [
-  blk('photo', { mask: 'circle', sz: 36 }),
-  blk('name', { font: 'hand', fs: 44, bold: true }),
-  blk('birth', { fs: 15, color: '#5d6273', icon: { k: 'balloon', pos: 'start', size: 16 } }),
-  blk('kidPhone', { align: 'start', label: 'הנייד' }),
-  blk('parent1', { align: 'start', label: 'הורים' }),
-  blk('parent2', { align: 'start' }),
-  blk('address', { align: 'start', label: 'כתובת', icon: { k: 'house', pos: 'start', size: 20, color: '#b48ad6' } }),
-  blk('memories', { align: 'start', label: 'תמונות משנים קודמות' }),
-];
+// ---------------- the layout tree ----------------
+// A view is a tree of boxes (flex containers, like the Wix mobile widget builder): { f:'box', id, dir:'row'|'col', wrap, gap, pad, ai, jc, radius, bg, w, h, self, kids }.
+// Leaves are fields, free icons ({ f:'icon', id:'i1' }) or spacers ({ f:'space', id:'s1' }, they soak up the free room).
+// Every node has a width and a height: { m:'fill'|'hug'|'px'|'pct', v }. Fill = take the free room, Hug = fit the content, Fixed = px, Percent = of the parent.
+export const SIZE_MODES = [['fill', 'מילוי'], ['hug', 'לפי התוכן'], ['px', 'קבוע'], ['pct', '%']];
 export const FLEX_JUSTIFY = [['start', 'להתחלה'], ['center', 'למרכז'], ['end', 'לסוף'], ['between', 'פיזור'], ['around', 'רווחים']];
-export const FLEX_ITEMS = [['start', 'למעלה'], ['center', 'באמצע'], ['end', 'למטה'], ['stretch', 'מתיחה']];
-const viewDef = v => ({ blocks: defaultBlocks(v), gap: 8, justify: 'start', items: 'start' });
-export const newIconBlock = (view, id, k = 'star') => ({ f: ICON_EL, id, w: view === 'card' ? 15 : 10, align: 'center', font: 'ui', fs: 16, sz: 100, bold: false, italic: false, icon: { k, pos: 'start', size: 28 } });
-export const defaultLayout = () => ({ v: 1, icons: {}, deleted: [], card: viewDef('card'), detail: viewDef('detail') });
+export const FLEX_ITEMS = [['start', 'להתחלה'], ['center', 'למרכז'], ['end', 'לסוף'], ['stretch', 'מתיחה']];
+export const SPACE_EL = 'space', BOX_EL = 'box';
+export const isBox = n => n.f === BOX_EL;
+export const isSpace = n => n.f === SPACE_EL;
+const FILL = { m: 'fill' }, HUG = { m: 'hug' };
+const sizes = (o = {}) => ({ w: FILL, h: HUG, ...o });
+
+export function walk(n, fn, parent = null, depth = 0) { fn(n, parent, depth); for (const c of n.kids || []) walk(c, fn, n, depth + 1); }
+export const nodesOf = root => { const a = []; walk(root, n => a.push(n)); return a; };
+export const leavesOf = root => nodesOf(root).filter(n => !isBox(n));
+export const findNode = (root, id) => nodesOf(root).find(n => bid(n) === id) || null;
+export const parentOf = (root, id) => { let p = null; walk(root, (n, par) => { if (bid(n) === id) p = par; }); return p; };
+export const hasNode = (n, id) => nodesOf(n).some(x => bid(x) === id);
+export function removeNode(root, id) {
+  const p = parentOf(root, id); if (!p) return null;
+  const i = p.kids.findIndex(c => bid(c) === id); return i < 0 ? null : p.kids.splice(i, 1)[0];
+}
+export function insertNode(root, parentId, index, node) {
+  const p = findNode(root, parentId); if (!p || !isBox(p)) return false;
+  p.kids.splice(index < 0 || index > p.kids.length ? p.kids.length : index, 0, node); return true;
+}
+export const allLeaves = L => [...leavesOf(L.card.root), ...leavesOf(L.detail.root)];
+
+// ---------------- defaults ----------------
+const blk = (f, o = {}) => ({ f, ...sizes(), align: 'center', font: 'ui', fs: 16, sz: 100, bold: false, italic: false, ...o });
+export const newBox = (id, dir = 'row', kids = [], o = {}) => ({ f: BOX_EL, id, dir, wrap: false, gap: 8, pad: 0, ai: 'stretch', jc: 'start', radius: 0, ...sizes(), kids, ...o });
+export const newSpacer = id => ({ f: SPACE_EL, id, w: FILL, h: FILL });
+export const newIconBlock = (view, id, k = 'star') => ({ f: ICON_EL, id, w: HUG, h: HUG, align: 'center', font: 'ui', fs: 16, sz: 100, bold: false, italic: false, icon: { k, pos: 'start', size: 28 } });
+// The default draft the editor starts from. It approximates the original card; "חזרה לעיצוב המקורי" restores the exact original (no dir.layout).
+export const defaultRoot = view => view === 'card'
+  ? newBox('root', 'col', [
+    blk('photo', { mask: 'soft', sz: 100 }),
+    blk('name', { font: 'hand', fs: 32, bold: true }),
+    blk('birth', { font: 'hand', fs: 26, bold: true, icon: { k: 'balloon', pos: 'both', size: 22 } }),
+    blk('address', { font: 'hand', fs: 21, bold: true, icon: { k: 'house', pos: 'top', size: 18, color: '#b48ad6' } }),
+    blk('kidPhone', { font: 'hand', fs: 20, bold: true, icon: { k: 'mobile', pos: 'top', size: 18, color: '#5fc0c0' } }),
+    newSpacer('s1'),
+    newBox('b1', 'row', [blk('parent1', { font: 'hand', fs: 20, bold: true }), blk('parent2', { font: 'hand', fs: 20, bold: true })], { ai: 'start' }),
+  ])
+  : newBox('root', 'col', [
+    blk('photo', { mask: 'circle', sz: 36 }),
+    blk('name', { font: 'hand', fs: 44, bold: true }),
+    blk('birth', { fs: 15, color: '#5d6273', icon: { k: 'balloon', pos: 'start', size: 16 } }),
+    blk('kidPhone', { align: 'start', label: 'הנייד' }),
+    blk('parent1', { align: 'start', label: 'הורים' }),
+    blk('parent2', { align: 'start' }),
+    blk('address', { align: 'start', label: 'כתובת', icon: { k: 'house', pos: 'start', size: 20, color: '#b48ad6' } }),
+    blk('memories', { align: 'start', label: 'תמונות משנים קודמות' }),
+  ]);
+export const defaultLayout = () => ({ v: 2, icons: {}, deleted: [], card: { root: defaultRoot('card') }, detail: { root: defaultRoot('detail') } });
 // What a field looks like when it is switched on in a view where it had no block yet.
 export const newBlock = (f, view) => {
-  const own = defaultBlocks(view).find(b => b.f === f);
+  const own = leavesOf(defaultRoot(view)).find(b => b.f === f);
   if (own) return own;
   return blk(f, view === 'card' ? { font: 'hand', fs: 20, bold: true } : { align: 'start' });
 };
@@ -145,20 +174,50 @@ const HEX = /^#[0-9a-f]{6}$/i;
 const ICON_URL = /^data:image\/(png|webp|jpeg);base64,[A-Za-z0-9+/=]+$/;
 export const ICON_MAX_CHARS = 11000;   // ~8KB of image
 export const ICON_MAX_COUNT = 8;
+const MAX_NODES = 80, MAX_DEPTH = 5;
 const clampN = (v, lo, hi, d) => (typeof v === 'number' && isFinite(v) ? Math.round(Math.min(hi, Math.max(lo, v))) : d);
 const textOf = (v, n) => typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f\u200e\u200f\u202a-\u202e\u2066-\u2069<>]/g, '').trim().slice(0, n) : '';
+const inList = (v, list, d) => list.some(([k]) => k === v) ? v : d;
+const cleanSize = (r, d) => {
+  if (!r || typeof r !== 'object') return d;
+  if (r.m === 'fill' || r.m === 'hug') return { m: r.m };
+  if (r.m === 'px') return { m: 'px', v: clampN(r.v, 8, 900, 100) };
+  if (r.m === 'pct') return { m: 'pct', v: clampN(r.v, 5, 100, 50) };
+  return d;
+};
 
-function cleanBlock(r, icons, seen, deleted) {
-  if (!r || typeof r !== 'object') return null;
+function cleanNode(r, ctx, depth) {
+  if (!r || typeof r !== 'object' || depth > MAX_DEPTH || ctx.count >= MAX_NODES) return null;
+  const self = ['start', 'center', 'end', 'stretch'].includes(r.self) ? { self: r.self } : {};
+  if (r.f === BOX_EL) {
+    const id = depth === 0 ? 'root' : (typeof r.id === 'string' && /^b[0-9]{1,3}$/.test(r.id) ? r.id : null);
+    if (!id || ctx.seen.has(id)) return null;
+    ctx.seen.add(id); ctx.count++;
+    const kids = (Array.isArray(r.kids) ? r.kids : []).slice(0, 40).map(c => cleanNode(c, ctx, depth + 1)).filter(Boolean);
+    const b = {
+      f: BOX_EL, id, dir: r.dir === 'row' ? 'row' : 'col', wrap: r.wrap === true,
+      gap: clampN(r.gap, 0, 40, 8), pad: clampN(r.pad, 0, 32, 0), radius: clampN(r.radius, 0, 40, 0),
+      ai: inList(r.ai, FLEX_ITEMS, 'stretch'), jc: inList(r.jc, FLEX_JUSTIFY, 'start'),
+      w: cleanSize(r.w, FILL), h: cleanSize(r.h, HUG), ...self, kids,
+    };
+    if (typeof r.bg === 'string' && HEX.test(r.bg)) b.bg = r.bg.toLowerCase();
+    return b;
+  }
+  if (depth === 0) return null;   // the top of a view is always a box
+  if (r.f === SPACE_EL) {
+    const id = typeof r.id === 'string' && /^s[0-9]{1,3}$/.test(r.id) ? r.id : null;
+    if (!id || ctx.seen.has(id)) return null;
+    ctx.seen.add(id); ctx.count++;
+    return { f: SPACE_EL, id, w: cleanSize(r.w, FILL), h: cleanSize(r.h, FILL) };
+  }
   const el = r.f === ICON_EL;
   if (!el && !FIELDS[r.f]) return null;
   const id = el ? (typeof r.id === 'string' && /^i[0-9]{1,3}$/.test(r.id) ? r.id : null) : r.f;
-  if (!id || seen.has(id) || (!el && deleted.has(r.f))) return null;
-  if (el && seen.size > 60) return null;
-  seen.add(id);
+  if (!id || ctx.seen.has(id) || (!el && ctx.deleted.has(r.f))) return null;
+  const icons = ctx.icons;
   const b = {
     f: r.f, ...(el ? { id } : {}),
-    w: clampN(r.w, 10, 100, 100),
+    w: cleanSize(r.w, FILL), h: cleanSize(r.h, HUG), ...self,
     fs: clampN(r.fs, 10, 64, 16),
     sz: clampN(r.sz, 20, 100, 100),
     font: FONT[r.font] ? r.font : 'ui',
@@ -173,16 +232,30 @@ function cleanBlock(r, icons, seen, deleted) {
     if (typeof i.color === 'string' && HEX.test(i.color)) b.icon.color = i.color.toLowerCase();
   }
   if (el && !b.icon) return null;   // an icon element is nothing without its icon
-  if (r.bottom === true) b.bottom = true;
   if (r.f === 'photo') b.mask = MASKS[r.mask] ? r.mask : 'soft';
-  if (r.grow === true) b.grow = true;
-  if (r.nl === true) b.nl = true;
-  if (['start', 'center', 'end', 'stretch'].includes(r.self)) b.self = r.self;
+  ctx.seen.add(id); ctx.count++;
   return b;
+}
+
+// Layouts saved by the first version of the editor (a wrapping row of blocks with % widths) become the same look as boxes.
+function legacyRoot(r, view) {
+  const bl = (Array.isArray(r?.blocks) ? r.blocks : []).filter(b => b && typeof b === 'object')
+    .flatMap(b => b.f === 'parents' ? [1, 2, 3].map(n => ({ ...b, f: `parent${n}`, ...(view === 'card' && b.w === 100 ? { w: 50 } : {}) })) : [b]);
+  const gap = clampN(r?.gap, 0, 40, 8), jc = inList(r?.justify, FLEX_JUSTIFY, 'start'), ai = inList(r?.items, FLEX_ITEMS, 'start');
+  let n = 0;
+  const leaf = (b, inRow) => { const { w, grow, nl, bottom, ...rest } = b; return { ...rest, w: !inRow ? FILL : grow ? FILL : { m: 'pct', v: typeof w === 'number' ? w : 100 }, h: HUG }; };
+  const rows = list => {
+    const out = []; let cur = [], sum = 0;
+    const flush = () => { if (!cur.length) return; out.push(cur.length === 1 ? leaf(cur[0], false) : newBox('b' + (++n), 'row', cur.map(b => leaf(b, true)), { gap, jc, ai })); cur = []; sum = 0; };
+    for (const b of list) { const w = typeof b.w === 'number' ? b.w : 100; if (b.nl || sum + w > 100.5) flush(); cur.push(b); sum += w; }
+    flush(); return out;
+  };
+  const main = rows(bl.filter(b => !(view === 'card' && b.bottom))), foot = rows(bl.filter(b => view === 'card' && b.bottom));
+  return newBox('root', 'col', [...main, ...(foot.length ? [newSpacer('s1')] : []), ...foot], { gap, ai: 'stretch' });
 }
 // Returns a clean layout, or null when there is none (the original card is drawn).
 export function cleanLayout(raw) {
-  if (!raw || typeof raw !== 'object' || raw.v !== 1) return null;
+  if (!raw || typeof raw !== 'object' || (raw.v !== 1 && raw.v !== 2)) return null;
   const icons = {};
   if (raw.icons && typeof raw.icons === 'object') {
     for (const [id, url] of Object.entries(raw.icons)) {
@@ -191,37 +264,58 @@ export function cleanLayout(raw) {
     }
   }
   const deleted = new Set(Array.isArray(raw.deleted) ? raw.deleted.filter(f => FIELDS[f]) : []);
-  const view = (r, view) => {
-    if (!r || !Array.isArray(r.blocks)) { const d = viewDef(view); d.blocks = d.blocks.filter(b => !deleted.has(b.f)); return d; }
-    const seen = new Set();
-    // an older layout had one "parents" field: it becomes the three parent fields, same look
-    const src = r.blocks.flatMap(b => b?.f === 'parents' ? [1, 2, 3].map(n => ({ ...b, f: `parent${n}`, ...(view === 'card' && b.w === 100 ? { w: 50 } : {}) })) : [b]);
-    return {
-      blocks: src.slice(0, FIELD_ORDER.length + ICON_EL_MAX).map(b => cleanBlock(b, icons, seen, deleted)).filter(Boolean),
-      gap: clampN(r.gap, 0, 40, 8),
-      justify: FLEX_JUSTIFY.some(([v]) => v === r.justify) ? r.justify : 'start',
-      items: FLEX_ITEMS.some(([v]) => v === r.items) ? r.items : 'start',
-    };
+  const view = v => {
+    const r = raw[v];
+    const src = raw.v === 1 ? legacyRoot(r, v) : r?.root;
+    const ctx = { icons, deleted, seen: new Set(), count: 0 };
+    let root = cleanNode(src, ctx, 0);
+    if (!root) { root = defaultRoot(v); root.kids = root.kids.filter(function keep(c) { if (isBox(c)) { c.kids = c.kids.filter(keep); return true; } return !deleted.has(c.f); }); }
+    return { root };
   };
-  return { v: 1, icons, deleted: [...deleted], card: view(raw.card, 'card'), detail: view(raw.detail, 'detail') };
+  return { v: 2, icons, deleted: [...deleted], card: view('card'), detail: view('detail') };
 }
 // Only the uploaded icons that a block still uses are saved.
 export function pruneIcons(L) {
-  const used = new Set([...L.card.blocks, ...L.detail.blocks].map(b => b.icon?.k));
+  const used = new Set(allLeaves(L).map(b => b.icon?.k));
   return { ...L, icons: Object.fromEntries(Object.entries(L.icons).filter(([id]) => used.has(id))) };
 }
 
 // ---------------- render ----------------
 const JC = { start: 'flex-start', center: 'center', end: 'flex-end' };
-export function blockStyle(b) {
+const FX = { start: 'flex-start', center: 'center', end: 'flex-end', stretch: 'stretch', between: 'space-between', around: 'space-around' };
+// Size of a node inside its parent. par = { dir, ai, gap, n } (null for the top box, which fills the card).
+function sizeCss(n, par) {
+  if (!par) return [];
+  const s = [], row = par.dir === 'row', main = row ? n.w : n.h, cross = row ? n.h : n.w;
+  const gap = par.gap;
+  if (main.m === 'fill') s.push('flex:1 1 0', row ? 'min-width:0' : 'min-height:0');
+  else if (main.m === 'px') s.push(`flex:0 0 ${main.v}px`);
+  else if (main.m === 'pct') s.push(`flex:0 1 calc(${main.v}% - ${(gap * (1 - main.v / 100)).toFixed(1)}px)`, row ? 'min-width:0' : 'min-height:0');
+  else s.push('flex:0 0 auto');
+  const self = n.self ? FX[n.self] : null;
+  if (cross.m === 'fill') s.push(`align-self:${self || 'stretch'}`);
+  else {
+    if (cross.m === 'px') s.push(`${row ? 'height' : 'width'}:${cross.v}px`);
+    else if (cross.m === 'pct') s.push(`${row ? 'height' : 'width'}:${cross.v}%`);
+    if (self) s.push(`align-self:${self}`); else if (par.ai === 'stretch') s.push('align-self:flex-start');
+  }
+  return s;
+}
+export function blockStyle(b, par) {
   const f = FONT[b.font] || FONT.ui;
-  const s = [`--w:${b.w}`, `font-family:${f.css}`, `font-size:${b.fs}px`, `font-weight:${b.bold ? 700 : 400}`,
-    `text-align:${b.align}`, `--ta:${b.align}`, `--jc:${JC[b.align]}`, `--sz:${b.sz}%`];
+  const s = [`font-family:${f.css}`, `font-size:${b.fs}px`, `font-weight:${b.bold ? 700 : 400}`,
+    `text-align:${b.align}`, `--ta:${b.align}`, `--jc:${JC[b.align]}`, `--sz:${b.sz}%`, ...sizeCss(b, par)];
   if (b.italic) s.push('font-style:italic');
-  if (b.grow) s.push('flex-grow:1');
-  if (b.self) s.push(`align-self:${{ start: 'flex-start', center: 'center', end: 'flex-end', stretch: 'stretch' }[b.self]}`);
   if (b.color) s.push(`color:${b.color}`);
   if (b.mask) s.push(`--m:${maskUrl(b.mask)}`);
+  return s.join(';');
+}
+export function boxStyle(b, par) {
+  const s = [`display:flex`, `flex-direction:${b.dir === 'row' ? 'row' : 'column'}`, `flex-wrap:${b.wrap && b.dir === 'row' ? 'wrap' : 'nowrap'}`,
+    `gap:${b.gap}px`, `align-items:${FX[b.ai]}`, `justify-content:${FX[b.jc]}`, ...sizeCss(b, par)];
+  if (b.pad) s.push(`padding:${b.pad}px`);
+  if (b.radius) s.push(`border-radius:${b.radius}px`);
+  if (b.bg) s.push(`background:${b.bg}`);
   return s.join(';');
 }
 const iconHtml = (b, icons) => {
@@ -289,15 +383,15 @@ function phoneRow(H, label, phone) {
 }
 
 // o: { editor, sample, sel }. In the editor links and buttons are inert so a click selects the block.
-export function blockHtml(L, view, b, kid, H, o = {}) {
+export function blockHtml(L, view, b, kid, H, o = {}, par = null) {
   const k = o.sample ? withSample(kid) : kid;
   const on = H.fieldsOn();
   const id = bid(b), el = isIconEl(b);
   const fd = FIELDS[b.f];
   if (fd?.set && on[fd.set] === false) return '';
+  const rz = o.editor && o.sel === id && par ? '<i class="rz" data-rz title="גרירה לשינוי הרוחב"></i>' : '';
   if (el) {   // a free icon: just the picture, placed and sized like any other block
-    const rzI = o.editor && o.sel === id ? '<i class="rz" data-rz title="גרירה לשינוי הרוחב"></i>' : '';
-    return `<div class="lb lbicon ${o.sel === id ? 'sel' : ''}" data-b="${id}" style="${blockStyle(b)}">${iconHtml(b, L.icons)}${rzI}</div>`;
+    return `<div class="lb lbicon ${o.sel === id ? 'sel' : ''}" data-b="${id}" style="${blockStyle(b, par)}">${iconHtml(b, L.icons)}${rz}</div>`;
   }
   const body = fieldHtml(k, b, view, H, o);
   if (!body) return '';
@@ -305,22 +399,23 @@ export function blockHtml(L, view, b, kid, H, o = {}) {
   const lab = b.label ? `<span class="llab">${H.esc(b.label)}</span>` : '';
   const inner = `<div class="lbody">${lab}<div class="lval">${body}</div></div>`;
   const parts = !ic ? inner : pos === 'both' ? ic + inner + ic : pos === 'end' ? inner + ic : ic + inner;
-  const rz = o.editor && o.sel === id ? '<i class="rz" data-rz title="גרירה לשינוי הרוחב"></i>' : '';
-  return `<div class="lb ${b.icon ? `ic-${pos}` : ''} ${b.w <= 60 ? 'narrow' : ''} ${o.sel === id ? 'sel' : ''}" data-b="${id}" style="${blockStyle(b)}">${parts}${rz}</div>`;
+  const narrow = par && par.dir === 'row' && (par.n > 1 || (b.w.m === 'pct' && b.w.v <= 60) || (b.w.m === 'px' && b.w.v < 240));
+  return `<div class="lb ${b.icon ? `ic-${pos}` : ''} ${narrow ? 'narrow' : ''} ${o.sel === id ? 'sel' : ''}" data-b="${id}" style="${blockStyle(b, par)}">${parts}${rz}</div>`;
 }
-export const blocksHtml = (L, view, kid, H, o = {}) => L[view].blocks.map(b => {
-  const h = blockHtml(L, view, b, kid, H, o);
-  return h && b.nl ? `<i class="lbr"></i>${h}` : h;
-}).join('');
-const JC2 = { start: 'flex-start', center: 'center', end: 'flex-end', between: 'space-between', around: 'space-around' };
-const AI2 = { start: 'flex-start', center: 'center', end: 'flex-end', stretch: 'stretch' };
-// Blocks marked "bottom" sit in a second group pinned to the bottom of the card (phones stay at the bottom in every card, whatever else is in it).
-const gridHtml = (L, view, k, H, o) => {
-  const v = L[view], st = `--gap:${v.gap}px;--cj:${JC2[v.justify]};--ai:${AI2[v.items]}`;
-  const part = bl => blocksHtml({ ...L, [view]: { ...v, blocks: bl } }, view, k, H, o);
-  const main = v.blocks.filter(b => !(view === 'card' && b.bottom)), foot = v.blocks.filter(b => view === 'card' && b.bottom);
-  return `<div class="lgrid" style="${st}"><div class="lmain">${part(main)}</div>${foot.length ? `<div class="lfoot">${part(foot)}</div>` : ''}</div>`;
-};
+const SPACER = /<i class="lsp[^>]*><\/i>/g;
+function nodeHtml(L, view, n, kid, H, o, par) {
+  const id = bid(n);
+  if (isSpace(n)) return `<i class="lsp ${o.sel === id ? 'sel' : ''}" data-b="${id}" style="${sizeCss(n, par).join(';')}"></i>`;
+  if (!isBox(n)) return blockHtml(L, view, n, kid, H, o, par);
+  const me = { dir: n.dir, ai: n.ai, gap: n.gap, n: n.kids.length };
+  const inner = n.kids.map(c => nodeHtml(L, view, c, kid, H, o, me)).join('');
+  const root = !par;
+  if (!o.editor && !inner.replace(SPACER, '')) return '';   // a box with nothing to show does not take room
+  const empty = !n.kids.length ? ' empty' : '';
+  const rz = o.editor && o.sel === id && par ? '<i class="rz" data-rz title="גרירה לשינוי הרוחב"></i>' : '';
+  return `<div class="lbx ${root ? 'root' : ''}${empty} ${o.sel === id ? 'sel' : ''}" data-b="${id}" style="${boxStyle(n, par)}">${inner}${rz}</div>`;
+}
+const gridHtml = (L, view, k, H, o) => nodeHtml(L, view, L[view].root, k, H, o, null);
 
 // The card in the grid. extras = the edit button and the "waiting for parents" flag the app adds around the blocks.
 export function cardHtml(L, k, H, o = {}) {

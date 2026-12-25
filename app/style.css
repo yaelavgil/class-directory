@@ -449,15 +449,14 @@ dialog.admin-dlg::backdrop{background:rgba(25,35,70,.22)}
 /* ---------- card layout from the editor (dir.layout): blocks on a 6-column grid, one block per field ---------- */
 .card.lc{display:flex;flex-direction:column;text-align:start;padding:12px;cursor:pointer;font-family:var(--ui);font-weight:400}
 .card.lc .editbtn,.card.lc .flag{z-index:3}
-.lgrid{--gap:8px;display:flex;flex-direction:column;gap:var(--gap);flex:1;min-width:0}
-.lmain,.lfoot{display:flex;flex-wrap:wrap;gap:var(--gap);justify-content:var(--cj,flex-start);align-items:var(--ai,flex-start)}
-.lfoot{margin-top:auto}
+.lbx{box-sizing:border-box;min-width:0;min-height:0;position:relative}
+.lbx.root{flex:1 1 auto;width:100%}
+.lsp{display:block;min-width:0;min-height:0}
 .lb.lbicon{justify-content:var(--jc,center)}
 /* equal cards: a long address is cut after two lines (one each when there are several), so no card grows */
 .card.lc .lb[data-b=address] .lt{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .card.lc .lb[data-b=address] .laddrs .lt{-webkit-line-clamp:1}
-.lbr{flex:0 0 100%;height:0;margin:calc(var(--gap) * -1) 0 0}
-.lb{flex:0 1 calc(var(--w,100) * 1% - var(--gap) * (1 - var(--w,100) / 100));display:flex;align-items:center;justify-content:var(--jc,center);gap:6px;min-width:0;line-height:1.15}
+.lb{display:flex;box-sizing:border-box;align-items:center;justify-content:var(--jc,center);gap:6px;min-width:0;line-height:1.15}
 .lb.ic-top{flex-direction:column;gap:2px}
 .lbody{min-width:0;display:grid;gap:2px;justify-items:var(--ta,center);max-width:100%}
 .lval{display:grid;gap:3px;justify-items:var(--ta,center);min-width:0;max-width:100%}
