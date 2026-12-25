@@ -142,7 +142,22 @@ document.addEventListener('change', e => {
 let layoutRaw, layoutClean = null;
 const layout = () => { const r = st.dir?.layout; if (r !== layoutRaw) { layoutRaw = r; layoutClean = L.cleanLayout(r); } return layoutClean; };
 // What layout.js needs from this file to draw a field (it never imports app.js).
-const layoutHelpers = () => ({ esc, I, fullName, fmtBirth, daysToBirthday, ageOf, mapsUrl, city: st.dir?.city, phoneLine, phoneOk, fmtPhone, digits, intl,
+// Addresses of a card. One shared address (k.address), or one per parent when the parents carry an `address` key.
+// Same address for every parent collapses to a single line without a label.
+const separateAddr = k => (k?.parents || []).some(p => p && typeof p === 'object' && 'address' in p);
+function kidAddresses(k) {
+  if (!separateAddr(k)) return k.address ? [{ label: '', addr: k.address }] : [];
+  const out = [];
+  for (const p of k.parents) {
+    const a = String(p.address || '').trim(); if (!a) continue;
+    const who = p.role || (p.name || '').split(' ')[0] || 'הורה';
+    const ex = out.find(o => o.addr === a);
+    if (ex) ex.who.push(who); else out.push({ addr: a, who: [who] });
+  }
+  if (!out.length && k.address) return [{ label: '', addr: k.address }];
+  return out.map(o => ({ label: out.length > 1 ? o.who.join(' ו') : '', addr: o.addr }));
+}
+const layoutHelpers = () => ({ addresses: kidAddresses, esc, I, fullName, fmtBirth, daysToBirthday, ageOf, mapsUrl, city: st.dir?.city, phoneLine, phoneOk, fmtPhone, digits, intl,
   PHOTO_SLOTS, genders: GENDERS, fieldsOn: fields });
 
 function applyTheme() {
@@ -506,7 +521,7 @@ function dirView() {
   const all = liveKids();
   const unver = all.filter(k => !k.verified).length;
   const base = isAdmin() && st.onlyUnverified ? all.filter(k => !k.verified) : all;
-  const kids = q ? base.filter(k => [fullName(k), k.address, ...(k.parents || []).map(p => p.name)].join(' ').includes(q)) : base;
+  const kids = q ? base.filter(k => [fullName(k), ...kidAddresses(k).map(a => a.addr), ...(k.parents || []).map(p => p.name)].join(' ').includes(q)) : base;
   const pend = st.requests.length;
   const canAdd = isAdmin() || st.dir.settings?.joinMode === 'open';
   return `${titleBlock()}${userBar()}${greetBlock()}
@@ -555,7 +570,7 @@ function row(k) {
   const f = fields();
   const days = f.birth ? daysToBirthday(k.birth) : null;
   const parents = (k.parents || []).filter(p => p.name).map(p => p.name);
-  const sub = [parents.join(' ו'), f.address ? k.address?.split(',')[0] : ''].filter(Boolean).join(' · ');
+  const sub = [parents.join(' ו'), f.address ? kidAddresses(k).map(a => a.addr.split(',')[0]).join(' | ') : ''].filter(Boolean).join(' · ');
   return `<button class="row" data-act="open" data-id="${k.id}">
     ${f.photo ? `<span class="av">${k.photo ? `<img src="${esc(k.photo)}" alt="" loading="lazy">` : esc((k.first || '?')[0])}</span>` : ''}
     <span class="rtext"><b>${esc(fullName(k))}</b>${days !== null && days <= 14 ? `<i class="bd">${days === 0 ? '🎉 היום' : `🎈 ${days}`}</i>` : ''}<small>${esc(sub)}</small></span>
@@ -589,7 +604,7 @@ function contactSheet(k) {
     </div>
     ${f.kidPhone && k.kidPhone ? `<section class="cgroup"><h3>הנייד של ${esc(k.first)}</h3>${pr(k.first, k.kidPhone)}</section>` : ''}
     ${parents.length ? `<section class="cgroup"><h3>הורים</h3>${parents.map(p => pr([p.role, p.name].filter(Boolean).join(' '), p.phone) || `<div class="crow"><div class="cinfo"><span class="clabel">${esc([p.role, p.name].filter(Boolean).join(' '))}</span></div></div>`).join('')}</section>` : ''}
-    ${f.address && k.address ? `<section class="cgroup"><h3>כתובת</h3><a class="caddr" href="${mapsUrl(k.address, st.dir.city)}" target="_blank" rel="noopener">${I.house}<span>${esc(k.address)}</span><em>פתיחה במפות ›</em></a></section>` : ''}
+    ${f.address && kidAddresses(k).length ? `<section class="cgroup"><h3>${kidAddresses(k).length > 1 ? 'כתובות' : 'כתובת'}</h3>${kidAddresses(k).map(a => `<a class="caddr" href="${mapsUrl(a.addr, st.dir.city)}" target="_blank" rel="noopener">${I.house}<span>${a.label ? `<b>${esc(a.label)}:</b> ` : ''}${esc(a.addr)}</span><em>פתיחה במפות ›</em></a>`).join('')}</section>` : ''}
     ${shots.length ? `<section class="cgroup"><h3>תמונות משנים קודמות</h3><div class="shots">${shots.map(s => `
       <div class="shot"><button data-act="slotview" data-id="${k.id}" data-slot="${s.slot}" aria-label="${esc(s.label)} של ${esc(fullName(k))}"><img src="${esc(k[s.field])}" alt=""></button><span>${esc(s.short)}</span></div>`).join('')}</div></section>` : ''}
     ${actions}
@@ -602,6 +617,7 @@ function card(k) {
   const days = f.birth ? daysToBirthday(k.birth) : null;
   const bday = days === 0 ? `<span class="bday">🎉 יום הולדת היום!</span>` : days !== null && days <= 14 ? `<span class="bday">🎈 יום הולדת בעוד ${days} ימים</span>` : '';
   const parents = (k.parents || []).filter(p => p.name || p.phone);
+  const ads = f.address ? kidAddresses(k) : [];
   if (layout()) return L.cardHtml(layout(), k, layoutHelpers(), { extras: `${canEdit(k) ? `<button class="editbtn" data-act="edit" data-id="${k.id}" aria-label="עריכת ${esc(fullName(k))}">${I.edit}</button>` : ''}${!k.verified ? `<span class="flag">ממתין לאישור ההורים</span>` : ''}` });
   return `<article class="card">
     ${canEdit(k) ? `<button class="editbtn" data-act="edit" data-id="${k.id}" aria-label="עריכת ${esc(fullName(k))}">${I.edit}</button>` : ''}
@@ -610,7 +626,7 @@ function card(k) {
     <h3>${esc(fullName(k))}</h3>
     <div class="bdslot">${bday}</div>
     ${f.birth && k.birth ? `<div class="birth">${I.balloon}<span>${fmtBirth(k.birth)}</span>${I.balloon}</div>` : ''}
-    ${f.address ? (k.address ? `<a class="addr" href="${mapsUrl(k.address, st.dir.city)}" target="_blank" rel="noopener">${I.house}<span>${esc(k.address)}</span></a>` : `<div class="addr empty"></div>`) : ''}
+    ${f.address ? (ads.length ? `<div class="addrs ${ads.length > 1 ? 'multi' : ''}">${ads.map(a => `<a class="addr" href="${mapsUrl(a.addr, st.dir.city)}" target="_blank" rel="noopener">${I.house}<span>${a.label ? `<b>${esc(a.label)}:</b> ` : ''}${esc(a.addr)}</span></a>`).join('')}</div>` : `<div class="addrs empty"></div>`) : ''}
     ${f.kidPhone ? (k.kidPhone ? `<div class="kidphone"><span class="mob">${I.mobile}</span>${phoneLine('', k.kidPhone)}</div>` : `<div class="kidphone empty"><span class="mob">${I.mobile}</span></div>`) : ''}
     ${parents.length ? `<div class="parents">${parents.map(p => phoneLine([p.role, p.name].filter(Boolean).join(' '), p.phone)).join('')}</div>` : ''}
   </article>`;
@@ -646,15 +662,27 @@ function kidDialog(k, opts = {}) {
   k = k || { first: opts.first || '', last: opts.last || '', bookName: '', gender: '', birth: '', address: '', kidPhone: '', parents: [{ role: 'אמא', name: '', phone: '' }, { role: 'אבא', name: '', phone: '' }], parentEmails: [] };
   // Offered pre-filled from the name, for the parent to confirm or correct.
   const bookName = k.bookName || fullName(k);
-  const pRow = (p = {}) => `<div class="prow">
+  // Who may edit is the admin's to set: an email typed here (or already linked) lets that account edit the card.
+  // Everyone else sees an email that is already on the row, read-only.
+  const admin = isAdmin();
+  const sep = separateAddr(k);
+  const rows = (k.parents || []).map(p => ({ ...p }));
+  if (admin) {
+    // Accounts on the card's editor list that match no row (e.g. a parent who linked themself) get a row of their own, so nothing is lost.
+    const have = new Set(rows.map(p => (p.email || '').toLowerCase()).filter(Boolean));
+    for (const e of k.parentEmails || []) if (!have.has(e)) { rows.push({ role: '', name: '', phone: '', email: e, _acct: true }); have.add(e); }
+  }
+  const pRow = (p = {}) => `<div class="prow ${p._acct ? 'acct' : ''}">
     <select name="prole">${['אמא', 'אבא', ''].map(r => `<option value="${r}" ${p.role === r ? 'selected' : ''}>${r || '—'}</option>`).join('')}</select>
     <input name="pname" placeholder="שם" value="${esc(p.name || '')}">
     <input name="pphone" type="tel" placeholder="נייד" value="${esc(p.phone || '')}" dir="ltr">
-    <button type="button" class="link danger" data-act="delprow" aria-label="הסרה">✕</button></div>`;
+    ${!admin && p.email ? '' : `<button type="button" class="link danger" data-act="delprow" aria-label="הסרה">✕</button>`}
+    ${admin || p.email ? `<input class="pmail" name="pemail" type="email" placeholder="${admin ? 'מייל (נותן הרשאת עריכה)' : ''}" value="${esc(p.email || '')}" dir="ltr" ${admin ? '' : 'readonly'} autocomplete="off">` : ''}
+    ${f.address ? `<input class="paddr" name="paddr" placeholder="כתובת של ${esc(p.role || 'ההורה')}" value="${esc(p.address || '')}" data-maxlen="60">` : ''}</div>`;
   const d = openDialog(`
     <h2>${asReq ? `הוספת ${esc(opts.first || 'הילד/ה')} לדף הקשר` : isNew ? 'הוספת ילד/ה' : `עריכת ${esc(fullName(k))}`}</h2>
     ${asReq ? `<p class="hint">${newKidSelf() ? 'אחרי השמירה הילד/ה נכנס/ת לדף ואתם רואים את הכיתה.' : 'הפרטים נשלחים למנהלי הדף. אחרי האישור הילד/ה נכנס/ת לדף, ואתם רואים את הכיתה.'} אפשר למלא כמה שיש עכשיו ולהשלים אחר כך.</p>` : ''}
-    <form data-form="kid" data-id="${isNew ? '' : k.id}" ${asReq ? 'data-mode="request"' : ''}>
+    <form data-form="kid" class="${sep ? 'sepaddr' : ''}" data-id="${isNew ? '' : k.id}" ${asReq ? 'data-mode="request"' : ''}>
       ${f.photo ? `<div class="photoedit"><button type="button" class="photo" data-act="dlgphoto" aria-label="בחירת תמונה">${k.photo ? `<img src="${esc(k.photo)}" alt="">` : `<span class="initials">+</span>`}</button>
         <div><button type="button" class="btn ghost" data-act="dlgphoto">${k.photo ? 'החלפה / מיקום וזום' : 'בחירת תמונה'}</button>
         ${k.photo ? `<button type="button" class="link danger" data-act="delphoto">הסרת התמונה</button>` : ''}</div>
@@ -668,7 +696,8 @@ function kidDialog(k, opts = {}) {
         ${f.birth ? `<label>תאריך לידה<input type="date" name="birth" value="${esc(k.birth)}"></label>` : ''}
         ${f.gender ? `<label>בן / בת<select name="gender"><option value="">—</option>${GENDERS.map(([v, l]) => `<option value="${v}" ${k.gender === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>` : ''}
         ${f.kidPhone ? `<label>הנייד של הילד/ה<input type="tel" name="kidPhone" value="${esc(k.kidPhone)}" dir="ltr" placeholder="אם יש"></label>` : ''}
-        ${f.address ? `<label class="span2">כתובת<input name="address" value="${esc(k.address)}" placeholder="רחוב ומספר, יישוב" data-maxlen="60"></label>` : ''}
+        ${f.address ? `<label class="span2 sharedaddr">כתובת<input name="address" value="${esc(k.address)}" placeholder="רחוב ומספר, יישוב" data-maxlen="60"></label>
+        <label class="span2 chk"><input type="checkbox" name="sameaddr" ${sep ? '' : 'checked'}> כתובת אחת למשפחה<small class="hint">אם ההורים גרים בכתובות שונות, מכבים וממלאים כתובת לכל הורה.</small></label>` : ''}
       </div>
       ${f.memories && !asReq ? `<fieldset class="memories">
         <legend>תמונות משנים קודמות</legend>
@@ -676,10 +705,9 @@ function kidDialog(k, opts = {}) {
         <div class="slots">${PHOTO_SLOTS.map(s => slotBox(s, k)).join('')}</div>
       </fieldset>` : ''}
       <p class="lbl">הורים</p>
-      <div class="prows">${(k.parents || []).map(pRow).join('')}</div>
+      <div class="prows">${rows.map(pRow).join('')}</div>
       <button type="button" class="link" data-act="addprow">+ הוספת הורה</button>
-      ${isAdmin() ? `<label class="span2">מיילים של הורים שיכולים לערוך את הכרטיס (מופרדים בפסיק)
-        <textarea name="parentEmails" rows="2" dir="ltr">${esc((k.parentEmails || []).join(', '))}</textarea></label>` : ''}
+      ${admin ? `<p class="hint">מייל בשורת הורה נותן לו הרשאה לערוך את הכרטיס. מחיקת המייל מסירה את ההרשאה.</p>` : ''}
       ${asReq && !newKidSelf() ? `<label>הנייד שלכם<input name="reqphone" type="tel" dir="ltr" placeholder="05X-XXXXXXX"><small class="hint">כדי שהמנהלת תשלח לכם את הקישור בוואטסאפ.</small></label>` : ''}
       <div class="dlg-actions">
         <button class="btn">${asReq ? (newKidSelf() ? 'הוספה' : 'שליחה לאישור') : 'שמירה'}</button>
@@ -711,7 +739,7 @@ const cleanNewKid = nk => {
   return {
     first: s(nk.first, 24), last: s(nk.last, 24), bookName: s(nk.bookName, BOOKNAME_MAX), gender: ['f', 'm', 'x'].includes(nk.gender) ? nk.gender : '',
     birth: /^\d{4}-\d{2}-\d{2}$/.test(nk.birth || '') ? nk.birth : '', address: s(nk.address, 60), kidPhone: s(nk.kidPhone, 20),
-    parents: (Array.isArray(nk.parents) ? nk.parents : []).slice(0, 4).map(p => ({ role: ['אמא', 'אבא', ''].includes(p?.role) ? p.role : '', name: s(p?.name, 24), phone: s(p?.phone, 20) })),
+    parents: (Array.isArray(nk.parents) ? nk.parents : []).slice(0, 4).map(p => ({ role: ['אמא', 'אבא', ''].includes(p?.role) ? p.role : '', name: s(p?.name, 24), phone: s(p?.phone, 20), ...(p && 'address' in p ? { address: s(p.address, 60) } : {}) })),
     photo: typeof nk.photo === 'string' && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(nk.photo) && nk.photo.length < 300000 ? nk.photo : '',
   };
 };
@@ -903,6 +931,14 @@ document.addEventListener('input', e => {
 
 document.addEventListener('change', guard(async e => {
   const el = e.target, a = el.dataset.act;
+  if (el.name === 'sameaddr' && el.closest('form[data-form=kid]')) {
+    // One address for the family, or one per parent. Switching never loses what was typed: it is copied across.
+    const f = el.closest('form'), shared = f.elements.address, per = [...f.querySelectorAll('.paddr')];
+    f.classList.toggle('sepaddr', !el.checked);
+    if (!el.checked) per.forEach(i => { if (!i.value.trim()) i.value = shared?.value || ''; });
+    else if (shared && !shared.value.trim()) shared.value = per.map(i => i.value.trim()).find(Boolean) || '';
+    return;
+  }
   if (el.dataset.bg === 'above' && st.bgDraft?.sel) {
     const id = st.bgDraft.sel, o = bgItem(id);
     if (el.checked) o.z = 1; else delete o.z;
@@ -1167,13 +1203,26 @@ document.addEventListener('submit', e => {
     } else if (kind === 'kid') {
       // Print-clean every limited field before it is stored, not after it reaches a layout.
       if (cleanTextFields(f)) { toast('תווים שהדפוס לא מכיר הוסרו — בדקו ושמרו שוב'); return; }
-      const parents = [...f.querySelectorAll('.prow')].map(r => ({ role: r.querySelector('[name=prole]').value, name: sanitizeText(r.querySelector('[name=pname]').value), phone: r.querySelector('[name=pphone]').value.trim() })).filter(p => p.name || p.phone);
+      const sepMode = !!f.elements.sameaddr && !f.elements.sameaddr.checked;
+      const rowsData = [...f.querySelectorAll('.prow')].map(r => {
+        const q = n => r.querySelector(`[name=${n}]`);
+        return { role: q('prole').value, name: sanitizeText(q('pname').value), phone: q('pphone').value.trim(), email: (q('pemail')?.value || '').trim().toLowerCase(), address: sanitizeText(q('paddr')?.value || '').trim() };
+      });
+      // A row with only an email is an account on the editor list, not a person: it feeds parentEmails and is not stored as a parent.
+      const parents = rowsData.filter(p => p.name || p.phone || (sepMode && p.address)).map(p => {
+        const o = { role: p.role, name: p.name, phone: p.phone };
+        if (p.email) o.email = p.email;
+        if (sepMode) o.address = p.address;
+        return o;
+      });
+      if (parents.length > 6) { toast('אפשר עד 6 הורים בכרטיס'); return; }
       const bad = parents.find(p => p.phone && !phoneOk(p.phone));
       if (bad && !confirm(`המספר של ${bad.name || 'ההורה'} (${bad.phone}) לא נראה תקין. לשמור בכל זאת?`)) return;
       const data = { first: v('first'), last: v('last'), parents };
       for (const n of ['birth', 'address', 'kidPhone', 'bookName', 'gender']) if (f.elements[n]) data[n] = v(n);
       if (f.elements.bookName && !data.bookName) data.bookName = `${data.first} ${data.last}`.trim();
-      if (isAdmin() && f.elements.parentEmails) data.parentEmails = v('parentEmails').split(/[,\s]+/).map(s => s.toLowerCase()).filter(Boolean);
+      if (sepMode) data.address = '';   // the shared address is replaced by the one on each parent
+      if (isAdmin() && f.dataset.mode !== 'request') data.parentEmails = [...new Set(rowsData.map(p => p.email).filter(Boolean))];
       if (f.dataset.mode === 'request' && newKidSelf()) {
         // Allowed by the admin: the card is created at once and I am its parent (one batch, checked by the rules).
         const kidId = api.newKidId(st.dirId);

@@ -224,7 +224,12 @@ function fieldHtml(k, b, view, H, o) {
       const age = H.ageOf(k.birth);
       return `<span class="lt">${H.fmtBirth(k.birth)}${!card && age !== null ? ` · גיל ${age}` : ''}</span>${bd}`;
     }
-    case 'address': return k.address ? `<a class="lt" ${o.editor ? '' : `href="${H.mapsUrl(k.address, H.city)}" target="_blank" rel="noopener"`}>${esc(k.address)}</a>` : '';
+    case 'address': {
+      // One shared address, or one per parent (the app decides; the editor's sample shows the single one).
+      const as = H.addresses && !o.sample ? H.addresses(k) : (k.address ? [{ label: '', addr: k.address }] : []);
+      const one = a => `<a class="lt" ${o.editor ? '' : `href="${H.mapsUrl(a.addr, H.city)}" target="_blank" rel="noopener"`}>${a.label ? `<b>${esc(a.label)}:</b> ` : ''}${esc(a.addr)}</a>`;
+      return as.length > 1 ? `<div class="laddrs">${as.map(one).join('')}</div>` : as.length ? one(as[0]) : '';
+    }
     case 'gender': { const g = H.genders.find(([v]) => v === k.gender); return g ? `<span class="lt">${esc(g[1])}</span>` : ''; }
     case 'kidPhone': return k.kidPhone ? (card ? H.phoneLine('', k.kidPhone) : phoneRow(H, k.first, k.kidPhone)) : '';
     case 'parents': {
