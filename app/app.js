@@ -16,7 +16,8 @@ let mock = null;
 const DEMO_DIR = CD.dir || params.get('d') || 'd3-2026';
 if (useMock) { mock = await mod('./api-mock.js'); await mock.seedMock(DEMO_DIR); }
 
-const { openViewer, openCropper, pickImage, shrinkDataUrl } = await mod('./photo.js');
+const { openViewer, openCropper, pickImage, shrinkDataUrl, toOriginal } = await mod('./photo.js');
+const G = await mod('./gallery.js');
 const { wireTextFields, cleanTextFields, sanitizeText } = await mod('./text.js');
 const { buildLookup, searchNames } = await mod('./names.js');
 const { DOODLE_SETS, cleanBg, resolveDoodles, doodlesHtml } = await mod('./doodles.js');
@@ -116,6 +117,7 @@ const st = {
   onlyUnverified: false,   // admin filter: cards no parent has confirmed yet
   blocked: false,      // this account's email is on the directory's block list
   blockedList: [],
+  view: 'dir',         // 'dir' or 'gallery'
   openEditFor: null,   // a card to open for editing as soon as it arrives (right after a parent links themself)
 };
 const isAdmin = () => st.member?.role === 'admin';
@@ -124,6 +126,8 @@ const isLinked = () => isAdmin() || (st.member?.kids || []).length > 0;
 const claimOpen = () => (st.dir?.settings?.claimMode || 'self') === 'self';
 // Settings the admin chooses: may a parent add a child who is not on the list without approval, and may a child's own account edit.
 // Who may add a child who is not on the list. Managers always may. Unset: parents yes (unless the old joinMode said managers only), students no.
+// The photo gallery is off until the manager switches it on (after the new rules are published).
+const galleryOn = () => st.dir?.settings?.galleryOn === true;
 const addParentsOn = () => { const s = st.dir?.settings || {}; return s.addParents !== undefined ? s.addParents !== false : s.joinMode !== 'admin'; };
 const addStudentsOn = () => st.dir?.settings?.addStudents === true;
 const canAddKid = () => isAdmin() || (st.member?.role === 'parent' && addParentsOn()) || (st.member?.role === 'viewer' && addStudentsOn());
@@ -254,7 +258,8 @@ function render() {
   if (!st.user.verified) { root.innerHTML = shell(verifyView()); return; }
   if (!st.dirId) { homeView(); return; }
   if (!st.member || !isLinked()) { root.innerHTML = shell(claimView()); return; }
-  root.innerHTML = shell(dirView(), true);
+  root.innerHTML = shell(st.view === 'gallery' && galleryOn() ? G.view() : dirView(), true);
+  if (st.view === 'gallery' && galleryOn()) G.paint();
 }
 
 const bgOff = () => st.bgDraft ? st.bgDraft.off : st.dir?.doodles === false;
@@ -537,6 +542,7 @@ function dirView() {
       <button class="chip-btn" data-act="admin" data-tab="settings">הגדרות</button>
       <button class="chip-btn" data-act="layoutedit" title="עיצוב הכרטיס של כולם">✎ עורך</button>
       <button class="chip-btn" data-act="invite">🔗 קישור להזמנה</button>` : ''}
+    ${galleryOn() ? `<button class="chip-btn" data-act="gallery">📷 גלריה</button>` : ''}
     ${canAddKid() ? `<button class="chip-btn add" data-act="add" title="ילד/ה שלא מופיע/ה ברשימה">+ ילד/ה</button>` : ''}
   </div>
   <section class="grid">
@@ -872,6 +878,10 @@ function fillAdmin(d = $('dialog.admin-dlg')) {
         <label class="opt"><input type="radio" name="kidsEdit" value="no" ${s.kidsEdit !== true ? 'checked' : ''}><span><b>הילדים רק צופים</b><small>את הפרטים עורכים ההורים והמנהלות.</small></span></label>
         <label class="opt"><input type="radio" name="kidsEdit" value="yes" ${s.kidsEdit === true ? 'checked' : ''}><span><b>ילד/ה יכול/ה לערוך את הכרטיס של עצמו/ה</b><small>רק מי שמקושר/ת לכרטיס הזה.</small></span></label>
       </fieldset>
+      <fieldset class="span2 optset"><legend>גלריית תמונות</legend>
+        <label class="inline"><input type="checkbox" name="galleryOn" ${s.galleryOn === true ? 'checked' : ''}> הפעלת הגלריה</label>
+        <p class="lines hint">הורים מקושרים מעלים תמונות לאלבומים, וכל מי שמקושר לכיתה רואה ומוריד.<br>מנהלות מסתירות, מוחקות ומסדרות הכול.<br>להפעיל רק אחרי שהכללים החדשים פורסמו.</p>
+      </fieldset>
       <fieldset class="span2 optset"><legend>שדות בכרטיס</legend><div class="checks">
         ${FIELD_DEFS.map(([k, l]) => `<label class="inline"><input type="checkbox" name="f_${k}" ${f[k] ? 'checked' : ''}> ${l}</label>`).join('')}
       </div></fieldset>
@@ -1027,6 +1037,7 @@ const onAction = guard(async el => {
   }
   else if (a === 'signout') await api.signOut();
   else if (a === 'cancelreq') await api.cancelRequest(st.dirId, st.user);
+  else if (a === 'gallery') G.open();
   else if (a === 'add') {
     if (isAdmin() || (st.member?.role !== 'viewer' && newKidSelf() && st.dir.settings.joinMode === 'open')) kidDialog(null);   // creates the card at once (the rules check it)
     else kidDialog(null, { request: true, force: true });   // a student, or approval is needed: it goes to the managers as a request
@@ -1144,6 +1155,7 @@ const onAction = guard(async el => {
     try { await navigator.share({ title: `דף קשר · ${classLabel(st.dir.title)}`, text: d._text, url: d._url }); } catch {}
   }
 });
+G.init({ st, api, esc, toast, openDialog, fullName, byName, sanitizeText, toOriginal, rerender: () => render() });
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]');
   if (el && el.tagName !== 'INPUT' && el.tagName !== 'SELECT') onAction(el);
@@ -1314,7 +1326,7 @@ document.addEventListener('submit', e => {
       const joinMode = f.addParents.checked && newKidMode === 'self' ? 'open' : 'roster';
       await api.updateDir(st.dirId, {
         title: v('title'), year: v('year'), school: v('school'), city: v('city'), color: f.color.value, doodles: f.doodles.checked,
-        settings: { joinMode: joinMode, claimMode: f.claimMode.value, newKidMode: newKidMode, addParents: f.addParents.checked, addStudents: f.addStudents.checked, kidsEdit: f.kidsEdit.value === 'yes', fields: fl },
+        settings: { joinMode: joinMode, claimMode: f.claimMode.value, newKidMode: newKidMode, addParents: f.addParents.checked, addStudents: f.addStudents.checked, galleryOn: f.galleryOn.checked, kidsEdit: f.kidsEdit.value === 'yes', fields: fl },
       });
       toast('ההגדרות נשמרו ✓');
     }

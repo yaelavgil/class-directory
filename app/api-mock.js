@@ -22,7 +22,7 @@ export const PERSONAS = [
 ];
 for (const p of PERSONAS) if (p.user && p.user.verified === undefined) p.user.verified = true;
 
-const S = { user: null, dirs: {}, members: {}, kids: {}, requests: {}, lookup: {}, photos: {}, assets: {}, blocked: {} };
+const S = { user: null, dirs: {}, members: {}, kids: {}, requests: {}, lookup: {}, photos: {}, assets: {}, blocked: {}, albums: {}, gallery: {}, galleryFull: {} };
 
 // id: the directory the page asks for, so ?demo works on a class page and not only at the root.
 export async function seedMock(id = 'd3-2026') {
@@ -230,5 +230,33 @@ export const api = {
       S.assets[id + kidId + slot] = { photo: res.photo, original: res.original, crop: res.crop || null };
     }
     fire();
+  },
+
+  // ---------- photo gallery (in memory) ----------
+  watchAlbums(id, cb) { return sub(() => cb(Object.entries(S.albums[id] || {}).map(([k, v]) => ({ id: k, ...clone(v) })))); },
+  async saveAlbum(id, albumId, data) {
+    const k = albumId || 'a' + (++seq);
+    (S.albums[id] ||= {})[k] = { ...(S.albums[id][k] || {}), ...clone(data) };
+    fire(); return k;
+  },
+  watchGallery(id, album, admin, cb) {
+    return sub(() => cb(Object.entries(S.gallery[id] || {}).filter(([, v]) => (album === null || v.album === album) && (admin || !v.hidden)).map(([k, v]) => ({ id: k, ...clone(v) }))));
+  },
+  async addPhoto(id, meta, full, me) {
+    const k = 'p' + (++seq);
+    (S.gallery[id] ||= {})[k] = { ...clone(meta), hidden: false, by: me.email };
+    (S.galleryFull[id] ||= {})[k] = { data: full, by: me.email };
+    fire(); return k;
+  },
+  async savePhotoMeta(id, photoId, patch) { Object.assign(S.gallery[id][photoId], clone(patch)); fire(); },
+  async getFull(id, photoId) { return S.galleryFull[id]?.[photoId] ? clone(S.galleryFull[id][photoId]) : null; },
+  async deletePhoto(id, photoId) { delete S.gallery[id]?.[photoId]; delete S.galleryFull[id]?.[photoId]; fire(); },
+  async setAlbumHidden(id, albumId, hidden) {
+    for (const v of Object.values(S.gallery[id] || {})) if (v.album === albumId) v.hidden = hidden;
+    S.albums[id][albumId].hidden = hidden; fire();
+  },
+  async deleteAlbum(id, albumId) {
+    for (const [k, v] of Object.entries(S.gallery[id] || {})) if (v.album === albumId) { delete S.gallery[id][k]; delete S.galleryFull[id]?.[k]; }
+    delete S.albums[id][albumId]; fire();
   },
 };

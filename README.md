@@ -46,6 +46,20 @@ templates/      page / og image / icon templates used by build.py
 firestore.rules security rules (paste into Firebase console → Firestore → Rules); not in the repo
 ```
 
+## Photo gallery (`app/gallery.js`, `app/gallery.css`)
+
+Off until an admin ticks "הפעלת הגלריה" in settings (`settings.galleryOn`), and only after the gallery rules are published.
+Albums plus photos, no Firebase Storage (that needs Blaze): each photo is two documents.
+
+- `dirs/{d}/albums/{id}`: title, date, tags, order, hidden, isDefault. Admin writes, linked members read.
+- `dirs/{d}/gallery/{id}`: 360px thumbnail, album, caption, date, tags, `kids` (ids of tagged children), order, hidden, `by` (uploader's email).
+- `dirs/{d}/galleryFull/{id}`: the picture itself (up to 1200px, at most ~700k characters). Read only when a photo is opened or downloaded, so a listing reads thumbnails only.
+
+Who may do what: any linked parent uploads and edits or deletes their own photos; students (viewer accounts) view and download; admins do everything, including hiding and reordering.
+A hidden photo or album is readable by admins only (rules and queries both require `hidden == false` for everyone else).
+Downloads: one photo, a selection, or everything shown, as a store-only zip with one folder per album (`zipFiles` in gallery.js). Never keep a large picture in the thumbnail document.
+Test in `?demo&fiction` only; real children's photos go in only on the live site, by Yael.
+
 ## Kid document
 
 `first, last, bookName, gender, birth, address, kidPhone, parents[{role,name,phone}], parentEmails[],

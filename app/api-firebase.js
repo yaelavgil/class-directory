@@ -295,4 +295,63 @@ export const api = {
     }
     await b.commit();
   },
+
+  // ---------- photo gallery ----------
+  // albums/{id}: title, date, tags, order, hidden, isDefault. gallery/{id}: thumbnail + details of one photo.
+  // galleryFull/{id}: the 1200px picture, read only when a photo is opened or downloaded.
+  watchAlbums(id, cb) { return watch(collection(db, 'dirs', id, 'albums'), cb, s => s ? snapList(s) : []); },
+  async saveAlbum(id, albumId, data, me) {
+    const ref = albumId ? doc(db, 'dirs', id, 'albums', albumId) : doc(collection(db, 'dirs', id, 'albums'));
+    await setDoc(ref, { ...data, updatedAt: serverTimestamp(), updatedBy: me.email }, { merge: true });
+    return ref.id;
+  },
+  // album === null: every album. Non-admins only ever ask for photos that are not hidden (the rules require it).
+  watchGallery(id, album, admin, cb) {
+    const c = collection(db, 'dirs', id, 'gallery'), q = [];
+    if (album !== null) q.push(where('album', '==', album));
+    if (!admin) q.push(where('hidden', '==', false));
+    return watch(q.length ? query(c, ...q) : c, cb, s => s ? snapList(s) : []);
+  },
+  async addPhoto(id, meta, full, me) {
+    const ref = doc(collection(db, 'dirs', id, 'gallery'));
+    const b = writeBatch(db);
+    b.set(ref, { ...meta, hidden: false, by: me.email, at: serverTimestamp() });
+    b.set(doc(db, 'dirs', id, 'galleryFull', ref.id), { data: full, by: me.email, at: serverTimestamp() });
+    await b.commit();
+    return ref.id;
+  },
+  savePhotoMeta(id, photoId, patch, me) {
+    return updateDoc(doc(db, 'dirs', id, 'gallery', photoId), { ...patch, updatedAt: serverTimestamp(), updatedBy: me.email });
+  },
+  async getFull(id, photoId) {
+    const s = await getDoc(doc(db, 'dirs', id, 'galleryFull', photoId));
+    return s.exists() ? s.data() : null;
+  },
+  async deletePhoto(id, photoId) {
+    const b = writeBatch(db);
+    b.delete(doc(db, 'dirs', id, 'gallery', photoId));
+    b.delete(doc(db, 'dirs', id, 'galleryFull', photoId));
+    await b.commit();
+  },
+  // Hiding an album hides its photos too (admin only), so nothing stays readable through the "all" tab.
+  async setAlbumHidden(id, albumId, hidden, me) {
+    const snap = await getDocs(query(collection(db, 'dirs', id, 'gallery'), where('album', '==', albumId)));
+    const refs = snap.docs.map(d => d.ref);
+    for (let i = 0; i < refs.length; i += 400) {
+      const b = writeBatch(db);
+      for (const r of refs.slice(i, i + 400)) b.update(r, { hidden, updatedAt: serverTimestamp(), updatedBy: me.email });
+      await b.commit();
+    }
+    await updateDoc(doc(db, 'dirs', id, 'albums', albumId), { hidden, updatedAt: serverTimestamp(), updatedBy: me.email });
+  },
+  async deleteAlbum(id, albumId) {
+    const snap = await getDocs(query(collection(db, 'dirs', id, 'gallery'), where('album', '==', albumId)));
+    const ids = snap.docs.map(d => d.id);
+    for (let i = 0; i < ids.length; i += 200) {
+      const b = writeBatch(db);
+      for (const pid of ids.slice(i, i + 200)) { b.delete(doc(db, 'dirs', id, 'gallery', pid)); b.delete(doc(db, 'dirs', id, 'galleryFull', pid)); }
+      await b.commit();
+    }
+    await deleteDoc(doc(db, 'dirs', id, 'albums', albumId));
+  },
 };
