@@ -132,6 +132,10 @@ const fields = () => ({ ...FIELD_DEFAULTS, ...(st.dir?.settings?.fields || {}) }
 const liveKids = () => st.kids.filter(k => !k.deleted).sort(byName);
 const clearSubs = () => { st.unsub.forEach(u => u()); st.unsub = []; };
 
+// Colour preview while the settings form is open: the page behind changes at once, and applyTheme() puts the saved colour back.
+document.addEventListener('change', e => {
+  if (e.target.name === 'color' && e.target.closest('form[data-form=settings]')) document.documentElement.dataset.color = e.target.value;
+});
 function applyTheme() {
   document.documentElement.dataset.color = st.dir?.color || 'sky';
   if (st.dir) document.title = `דף קשר · ${classLabel(st.dir.title)}`;
@@ -591,9 +595,9 @@ function card(k) {
     ${!k.verified ? `<span class="flag">ממתין לאישור ההורים</span>` : ''}
     ${f.photo ? `<button class="photo" data-act="photo" data-id="${k.id}" aria-label="התמונה של ${esc(fullName(k))}">${k.photo ? `<img src="${esc(k.photo)}" alt="" loading="lazy">` : `<span class="initials">${esc((k.first || '?')[0])}</span>`}</button>` : ''}
     <h3>${esc(fullName(k))}</h3>
-    ${bday}
+    <div class="bdslot">${bday}</div>
     ${f.birth && k.birth ? `<div class="birth">${I.balloon}<span>${fmtBirth(k.birth)}</span>${I.balloon}</div>` : ''}
-    ${f.address && k.address ? `<a class="addr" href="${mapsUrl(k.address, st.dir.city)}" target="_blank" rel="noopener">${I.house}<span>${esc(k.address)}</span></a>` : ''}
+    ${f.address ? (k.address ? `<a class="addr" href="${mapsUrl(k.address, st.dir.city)}" target="_blank" rel="noopener">${I.house}<span>${esc(k.address)}</span></a>` : `<div class="addr empty"></div>`) : ''}
     ${f.kidPhone ? (k.kidPhone ? `<div class="kidphone"><span class="mob">${I.mobile}</span>${phoneLine('', k.kidPhone)}</div>` : `<div class="kidphone empty"><span class="mob">${I.mobile}</span></div>`) : ''}
     ${parents.length ? `<div class="parents">${parents.map(p => phoneLine([p.role, p.name].filter(Boolean).join(' '), p.phone)).join('')}</div>` : ''}
   </article>`;
@@ -605,7 +609,7 @@ function openDialog(html, cls = '') {
   d.className = cls;
   d.innerHTML = `<button class="x" data-act="close" aria-label="סגירה">×</button>${html}`;
   document.body.append(d);
-  d.addEventListener('close', () => d.remove());
+  d.addEventListener('close', () => { d.remove(); if (st.dir) applyTheme(); });   // an unsaved colour preview goes back to the saved one
   d.addEventListener('click', e => { if (e.target === d) d.close(); });
   wireTextFields(d);   // every [data-maxlen] field gets its counter and print filtering
   d.showModal();
@@ -797,7 +801,10 @@ function fillAdmin(d = $('dialog.admin-dlg')) {
       <label>שנת לימודים<input name="year" value="${esc(st.dir.year || '')}"></label>
       <label>בית ספר<input name="school" value="${esc(st.dir.school || '')}"></label>
       <label>יישוב (לקישורי מפה)<input name="city" value="${esc(st.dir.city || '')}"></label>
-      <label>צבע רקע<select name="color">${Object.entries(COLORS).map(([k, l]) => `<option value="${k}" ${st.dir.color === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      <fieldset class="span2 optset colors"><legend>צבע רקע</legend>
+        <div class="swatches" role="radiogroup" aria-label="צבע רקע">${Object.entries(COLORS).map(([k, l]) => `<label class="sw-opt"><input type="radio" name="color" value="${k}" ${(st.dir.color || 'sky') === k ? 'checked' : ''}><span class="sw" data-sw="${k}" aria-hidden="true"><i></i></span><b>${l}</b></label>`).join('')}</div>
+        <p class="lines hint">הרקע של הדף משתנה מיד כשבוחרים.<br>הוא נשמר רק אחרי ״שמירת הגדרות״. סגירה בלי שמירה מחזירה את הצבע הקודם.</p>
+      </fieldset>
       <fieldset class="span2 optset"><legend>איורי רקע</legend>
         <label class="inline"><input type="checkbox" name="doodles" ${st.dir.doodles !== false ? 'checked' : ''}> הצגת איורים ברקע</label>
         <p class="lines hint">בוחרים סט איורים, גוררים כל איור למקום אחר וקובעים שקיפות.<br>רואים תצוגה מקדימה בעמוד, ורק אחרי אישור הרקע מוחלף.</p>

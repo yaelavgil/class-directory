@@ -407,3 +407,34 @@ label .star{margin-inline-start:3px}
 .invite-dlg .wa-btn{background:#1fa855;color:#fff;border-color:#1fa855}
 .invite-dlg .inline-url{display:grid;gap:4px;font-size:13px;color:var(--muted,#667)}
 .invite-dlg .inline-url input{font-size:14px;padding:8px 10px;border-radius:10px;border:1px solid var(--card-line,#d5dbea);background:#f6f8fd}
+
+/* Colour swatches in the settings: round chips you can step through quickly, with the page behind updating live. */
+.colors .swatches{display:flex;flex-wrap:wrap;gap:10px}
+.sw-opt{position:relative;display:grid;justify-items:center;gap:4px;cursor:pointer;font-size:13px;min-width:62px}
+.sw-opt input{position:absolute;opacity:0;inset:0;cursor:pointer}
+.sw-opt b{font-weight:600}
+.sw{width:46px;height:46px;border-radius:50%;border:3px solid #fff;box-shadow:0 0 0 1.5px #c6cde0,0 2px 6px rgba(40,50,90,.18);background:var(--c);display:grid;place-items:end center;overflow:hidden}
+.sw i{display:block;width:100%;height:36%;background:var(--a)}
+.sw[data-sw=sky]{--c:#d9e0f0;--a:#4f6fb3}.sw[data-sw=pink]{--c:#f4dfe5;--a:#b5567a}.sw[data-sw=mint]{--c:#d8eedf;--a:#3d8a5d}
+.sw[data-sw=sand]{--c:#f2e9d6;--a:#a8742a}.sw[data-sw=lilac]{--c:#e4ddf2;--a:#7553b0}
+.sw-opt input:checked + .sw{box-shadow:0 0 0 3px var(--ink),0 2px 8px rgba(40,50,90,.25)}
+.sw-opt input:focus-visible + .sw{outline:3px solid var(--accent);outline-offset:3px}
+dialog.admin-dlg::backdrop{background:rgba(25,35,70,.22)}
+
+/* Equal cards: same size in every row and every row alike; badge, address and phones sit in fixed slots. */
+@media (min-width:561px){
+  .grid{align-items:stretch;grid-auto-rows:1fr}
+  .card{display:flex;flex-direction:column;align-items:center;gap:6px;height:100%}
+  .card>.photo{flex:none}
+  .card h3{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:32px}
+  .bdslot{min-height:22px;display:grid;place-items:center}
+  .birth{min-height:30px}
+  .card .addr{min-height:72px;align-content:start;width:100%}
+  .card .addr span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+  .card .kidphone{min-height:60px;align-content:start}
+  .card .parents{margin-top:auto;min-height:92px;align-content:end}
+}
+@media (max-width:560px){
+  .bdslot{grid-column:2}.bdslot:empty{display:none}
+  .addr.empty{display:none}
+}
