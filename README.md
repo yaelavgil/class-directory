@@ -27,6 +27,7 @@ Live: https://yaelavgil.github.io/class-directory/
 - Card designer, tab "עורך" (admin toolbar, `app/editor.js` + `app/layout.js`, loaded on demand): one layout for every card, saved as `dir.layout`
   (`{v:1, icons, card:{blocks}, detail:{blocks}}`; "card" = the card in the grid, "detail" = the open card). A field with no block in a view is not shown there.
   Layout is a real flexbox per view: free width 10–100% (drag the selected field's edge), fill the rest of the line, start a new line, vertical align per field, gap and row distribution per view; each parent (up to 3) is its own field.
+  Every element (a field, or a free icon) is chosen and moved on its own; a field's icon can be detached into its own element. Per element: shown in the card / in the open card (hide from the card only = turn off the first), or delete for good (`layout.deleted`, with a confirm; restorable). A block with `bottom` is pinned to the bottom of the card, so phones sit at the bottom in cards of equal size.
   Per block: size, font (12, Hebrew + English), bold/italic, align, colour, label, icon (18 built in, or up to 8 uploaded, 64px/8KB) and, for the photo, a mask shape.
   Drag to reorder (list or preview), floating text toolbar, undo/redo, draft until "שמירה והחלה על כולם". No `dir.layout` = the original `card()` / `contactSheet()`;
   "חזרה לעיצוב המקורי" writes `layout:null`. Everything read from the document goes through `cleanLayout()` (whitelists + ranges). Writing it needs no rules change (`dirs/{d}` update is admin-only).

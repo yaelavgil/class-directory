@@ -171,3 +171,18 @@ body.ly-open{overflow:hidden}
 .lyed .ly-stage .lb .rz{pointer-events:auto}
 .seg.sm{flex-wrap:wrap}
 .lyed .ly-live .lb,.lyed .ly-sheet .lb{min-width:24px}
+
+/* elements: icon rows, hide / delete states */
+.ly-row .elprev{display:inline-grid;place-items:center;width:20px;height:20px;margin-inline-end:6px;vertical-align:middle}
+.ly-row .elprev svg,.ly-row .elprev img{width:18px;height:18px}
+.ly-row .nm small.mut{color:var(--e-mute)}
+.ly-btn.sm{padding:3px 10px;font-size:12px}
+.ly-btn.add{width:100%;margin-top:6px;border:1.5px dashed #b9bfd0;background:transparent;color:var(--e-ink);font-weight:700}
+.ly-btn.add:disabled{opacity:.45}
+.ly-btn.danger{width:100%;border:1.5px solid #d4838b;background:#fff;color:#a9323f;font-weight:700}
+.ly-btn.danger:hover{background:#fdf0f1}
+.ly-row.gone{background:#fbf3f3;border-style:dashed;cursor:default}
+.ly-row.gone .nm{color:#8a4a50}.ly-row.gone .nm small{color:#a9323f}
+.sep.del{color:#a9323f}
+.pills.big{display:flex;gap:6px;flex-wrap:wrap}.pills.big .pill{padding:6px 12px;font-size:13px}
+.lbicon{min-height:20px}

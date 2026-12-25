@@ -26,6 +26,7 @@ export function openEditor(cfg) {
     document.head.append(l);
   }
   const esc = H.esc;
+  const iconPrev = i => !i ? '' : L.ICONS[i.k] ? svg(L.ICONS[i.k][1]) : (ed.draft.icons[i.k] ? `<img src="${ed.draft.icons[i.k]}" alt="">` : '');
   const ed = {
     draft: clone(cfg.layout || L.defaultLayout()),
     view: 'card', sel: null, kidId: null, hist: [], fut: [], pop: null, dirty: false,
@@ -35,9 +36,13 @@ export function openEditor(cfg) {
   const kid = () => kids().find(k => k.id === ed.kidId) || kids().find(k => k.photo) || kids()[0] || { id: '_', first: 'נועה', last: 'כהן', parents: [] };
   ed.kidId = kid().id;
   const blocks = () => ed.draft[ed.view].blocks;
-  const block = f => blocks().find(b => b.f === f);
+  const bidOf = b => L.bid(b);
+  const block = f => blocks().find(b => bidOf(b) === f);
+  const isEl = b => L.isIconEl(b);
+  const nextIconId = () => { const used = new Set(['card', 'detail'].flatMap(v => ed.draft[v].blocks.map(bidOf))); for (let n = 1; n < 1000; n++) if (!used.has('i' + n)) return 'i' + n; return 'i999'; };
+  const iconCount = () => new Set(['card', 'detail'].flatMap(v => ed.draft[v].blocks.filter(isEl).map(bidOf))).size;
   const cur = () => (ed.sel ? block(ed.sel) : null);
-  const setting = f => L.FIELDS[f].set;
+  const setting = f => L.FIELDS[f]?.set;
   const offBySettings = f => setting(f) && H.fieldsOn()[setting(f)] === false;
   L.ensureFonts(L.fontsOf(ed.draft));
 
@@ -88,19 +93,29 @@ export function openEditor(cfg) {
     $('[data-ed=undo]').disabled = !ed.hist.length; $('[data-ed=redo]').disabled = !ed.fut.length;
   }
   function paintList() {
-    const shown = blocks().map(b => b.f), rest = L.FIELD_ORDER.filter(f => !shown.includes(f));
+    const ids = blocks().map(bidOf), del = ed.draft.deleted || [];
+    const otherEls = ed.draft[ed.view === 'card' ? 'detail' : 'card'].blocks.filter(b => isEl(b) && !ids.includes(bidOf(b))).map(bidOf);
+    const rest = [...L.FIELD_ORDER.filter(f => !ids.includes(f) && !del.includes(f)), ...otherEls];
+    const find = (f, v) => ed.draft[v].blocks.find(b => bidOf(b) === f);
     const row = (f, on) => {
-      const off = offBySettings(f), inView = v => !!ed.draft[v].blocks.find(b => b.f === f);
+      const off = offBySettings(f), inView = v => !!find(f, v), el = /^i\d/.test(f);
+      const ib = find(f, ed.view) || find(f, 'card') || find(f, 'detail');
       const sel = ed.sel === f && on;
+      const hid = !el && inView('detail') && !inView('card');
+      const label = el ? `<span class="nm"><span class="elprev">${ib?.icon ? iconPrev(ib.icon) : ''}</span>אייקון<small class="mut">אלמנט נפרד</small></span>` : `<span class="nm">${esc(L.FIELDS[f].label)}${off ? '<small>כבוי בהגדרות</small>' : ''}${hid ? '<small class="mut">מוסתר בכרטיס · נשאר בפתוח</small>' : ''}</span>`;
       return `<div class="ly-row ${sel ? 'sel' : ''} ${on ? '' : 'dim'} ${off ? 'off' : ''}" data-row="${f}" ${on ? 'draggable="false"' : ''}>
         <span class="grip" aria-hidden="true">${on ? GRIP : ''}</span>
-        <span class="nm">${esc(L.FIELDS[f].label)}${off ? '<small>כבוי בהגדרות</small>' : ''}</span>
+        ${label}
         <span class="pills">${VIEWS.map(([v, l]) => `<button type="button" class="pill ${inView(v) ? 'on' : ''}" data-ed="tog" data-f="${f}" data-v="${v}" ${off ? 'disabled' : ''} aria-pressed="${inView(v)}" title="${inView(v) ? 'מוצג ב' : 'לא מוצג ב'}${l}">${v === 'card' ? 'בכרטיס' : 'בפתוח'}</button>`).join('')}</span>
-        ${sel ? `<span class="mv"><button type="button" class="ly-ib sm" data-ed="mv" data-d="-1" aria-label="הזזה למעלה">${svg('<path d="m6 14 6-6 6 6"/>')}</button><button type="button" class="ly-ib sm" data-ed="mv" data-d="1" aria-label="הזזה למטה">${svg('<path d="m6 10 6 6 6-6"/>')}</button></span>` : ''}
+        ${sel ? `<span class="mv"><button type="button" class="ly-btn quiet sm" data-ed="${el ? 'delel' : 'delfield'}" data-f="${f}">${el ? 'מחיקה' : 'מחיקה לגמרי…'}</button><button type="button" class="ly-ib sm" data-ed="mv" data-d="-1" aria-label="הזזה למעלה">${svg('<path d="m6 14 6-6 6 6"/>')}</button><button type="button" class="ly-ib sm" data-ed="mv" data-d="1" aria-label="הזזה למטה">${svg('<path d="m6 10 6 6 6-6"/>')}</button></span>` : ''}
       </div>`;
     };
-    $('.ly-list').innerHTML = `<h2>שדות</h2><p class="hint">גוררים כדי לסדר. שדה שלא מסומן לא מופיע.</p>
-      <div class="rows">${shown.map(f => row(f, true)).join('')}${rest.length ? `<div class="sep">לא מוצגים ב${ed.view === 'card' ? 'כרטיס' : 'כרטיס הפתוח'}</div>` : ''}${rest.map(f => row(f, false)).join('')}</div>`;
+    const gone = f => `<div class="ly-row gone"><span></span><span class="nm">${esc(L.FIELDS[f].label)}<small>נמחק לגמרי · לא מופיע בשום מקום</small></span><button type="button" class="ly-btn quiet sm" data-ed="restore" data-f="${f}">שחזור</button></div>`;
+    $('.ly-list').innerHTML = `<h2>אלמנטים</h2><p class="hint">גוררים כדי לסדר. כל אלמנט, גם אייקון, נבחר ומוזז לבד.</p>
+      <div class="rows">${ids.map(f => row(f, true)).join('')}
+        <button type="button" class="ly-btn add" data-ed="addicon" ${iconCount() >= L.ICON_EL_MAX ? 'disabled' : ''}>＋ הוספת אייקון</button>
+        ${rest.length ? `<div class="sep">לא מוצגים ב${ed.view === 'card' ? 'כרטיס' : 'כרטיס הפתוח'}</div>` : ''}${rest.map(f => row(f, false)).join('')}
+        ${del.length ? `<div class="sep del">נמחקו לגמרי</div>${del.map(gone).join('')}` : ''}</div>`;
   }
   function paintStage() {
     const k = kid(), o = { editor: true, sample: true, sel: ed.sel };
@@ -127,47 +142,65 @@ export function openEditor(cfg) {
       <h3 class="sub">פיזור השדות בשורה</h3><div class="seg sm">${L.FLEX_JUSTIFY.map(([k, l]) => `<button type="button" class="${v.justify === k ? 'on' : ''}" data-ed="cj" data-v="${k}">${l}</button>`).join('')}</div>
       <h3 class="sub">יישור אנכי בשורה</h3><div class="seg sm">${L.FLEX_ITEMS.map(([k, l]) => `<button type="button" class="${v.items === k ? 'on' : ''}" data-ed="ci" data-v="${k}">${l}</button>`).join('')}</div></section>`;
   }
-  function paintPanel() {
-    const b = cur(), p = $('.ly-panel');
-    if (!b) { p.innerHTML = `<div class="empty"><b>בחרו שדה</b><p>לוחצים על שדה בכרטיס או ברשימה כדי לעצב אותו.<br>פונט, גודל, צבע ויישור נמצאים בסרגל שצף מעל השדה.</p></div>${flexSection()}`; return; }
-    const fd = L.FIELDS[b.f], photo = b.f === 'photo', hasText = !photo && b.f !== 'memories';
+  function iconPicker(b, el) {
     const ic = b.icon;
-    p.innerHTML = `<h2>${esc(fd.label)}</h2>
-      <section><h3>רוחב בשורה</h3><div class="seg">${WIDTHS.map(([w, l]) => `<button type="button" class="${b.w === w ? 'on' : ''}" data-ed="w" data-v="${w}">${l}</button>`).join('')}</div>
-        <div class="slide"><input type="range" data-ed="wslide" ${outP(b.w, 10, 100)}><output>${b.w}%</output></div>
-        <p class="hint">אפשר גם לגרור את הקצה השמאלי של השדה בתצוגה.</p></section>
-      <section><h3>מיקום בשורה</h3>
-        <label class="chk"><input type="checkbox" data-ed="grow" ${b.grow ? 'checked' : ''}> להתמלא בשארית השורה</label>
-        <label class="chk"><input type="checkbox" data-ed="nl" ${b.nl ? 'checked' : ''}> להתחיל שורה חדשה</label>
-        <div class="seg sm" role="group" aria-label="יישור אנכי בשורה">${[['', 'כמו השורה'], ...L.FLEX_ITEMS].map(([v, l]) => `<button type="button" class="${(b.self || '') === v ? 'on' : ''}" data-ed="self" data-v="${v}">${l}</button>`).join('')}</div></section>
-      ${photo || hasText ? `<section><h3>${photo ? 'גודל התמונה' : 'גודל הטקסט'}</h3><div class="slide"><input type="range" data-ed="size" ${photo ? outP(b.sz, 20, 100) : outP(b.fs, 10, 64)}><output>${photo ? b.sz + '%' : b.fs}</output></div></section>` : ''}
-      ${photo ? `<section><h3>צורת התמונה</h3><div class="masks">${L.MASK_KEYS.map(m => `<button type="button" class="${b.mask === m ? 'on' : ''}" data-ed="mask" data-v="${m}" title="${L.MASKS[m][0]}" aria-label="${L.MASKS[m][0]}">${L.maskPreview(m)}</button>`).join('')}</div></section>` : ''}
-      ${photo ? '' : `<section><h3>כותרת קטנה מעל השדה</h3><input type="text" data-ed="label" maxlength="30" value="${esc(b.label || '')}" placeholder="בלי כותרת"></section>`}
-      ${photo ? '' : `<section><h3>אייקון</h3>
-        <div class="icons">
-          <button type="button" class="${!ic ? 'on' : ''}" data-ed="icon" data-k="" title="בלי אייקון" aria-label="בלי אייקון">${svg('<circle cx="12" cy="12" r="8"/><path d="m6.5 17.5 11-11"/>')}</button>
+    return `<div class="icons">
+          ${el ? '' : `<button type="button" class="${!ic ? 'on' : ''}" data-ed="icon" data-k="" title="בלי אייקון" aria-label="בלי אייקון">${svg('<circle cx="12" cy="12" r="8"/><path d="m6.5 17.5 11-11"/>')}</button>`}
           ${L.ICON_KEYS.map(k => `<button type="button" class="${ic?.k === k ? 'on' : ''}" data-ed="icon" data-k="${k}" title="${L.ICONS[k][0]}" aria-label="${L.ICONS[k][0]}">${svg(L.ICONS[k][1])}</button>`).join('')}
           ${Object.entries(ed.draft.icons).map(([id, u]) => `<button type="button" class="up ${ic?.k === id ? 'on' : ''}" data-ed="icon" data-k="${id}" aria-label="אייקון שהועלה"><img src="${u}" alt=""><i data-ed="delicon" data-k="${id}" title="מחיקה" role="button" aria-label="מחיקת האייקון">×</i></button>`).join('')}
           <button type="button" class="add" data-ed="upload" ${Object.keys(ed.draft.icons).length >= L.ICON_MAX_COUNT ? 'disabled' : ''} title="העלאת אייקון משלכם" aria-label="העלאת אייקון">＋</button>
-        </div>
+        </div>`;
+  }
+  const colorRow = ic => `<div class="icol"><span>צבע האייקון</span><div class="swt">${['', ...SWATCHES.slice(1, 11)].map(c => `<button type="button" class="${(ic.color || '') === c ? 'on' : ''}" data-ed="icolor" data-c="${c}" style="${c ? `background:${c}` : ''}" title="${c || 'כמו הטקסט'}" aria-label="${c || 'כמו הטקסט'}">${c ? '' : 'A'}</button>`).join('')}</div></div>`;
+  function paintPanel() {
+    const b = cur(), p = $('.ly-panel');
+    if (!b) { p.innerHTML = `<div class="empty"><b>בחרו אלמנט</b><p>לוחצים על אלמנט בכרטיס או ברשימה כדי לעצב אותו.<br>כל שדה, וכל אייקון, נבחר ומוזז לבד.<br>פונט, גודל, צבע ויישור נמצאים בסרגל שצף מעל האלמנט.</p></div>${flexSection()}`; return; }
+    const el = isEl(b), id = bidOf(b), fd = L.FIELDS[b.f], photo = b.f === 'photo', hasText = !photo && !el && b.f !== 'memories';
+    const ic = b.icon;
+    const vis = `<section class="vis"><h3>הצגה</h3>
+        <div class="pills big">${VIEWS.map(([v]) => { const on = !!ed.draft[v].blocks.find(x => bidOf(x) === id); return `<button type="button" class="pill ${on ? 'on' : ''}" data-ed="tog" data-f="${id}" data-v="${v}" aria-pressed="${on}">${v === 'card' ? 'מוצג בכרטיס' : 'מוצג בכרטיס הפתוח'}</button>`; }).join('')}</div>
+        <p class="hint">להסתיר מהכרטיס בלבד: לכבות את ״מוצג בכרטיס״ ולהשאיר ״מוצג בכרטיס הפתוח״.</p>
+        <button type="button" class="ly-btn danger" data-ed="${el ? 'delel' : 'delfield'}" data-f="${id}">${el ? 'מחיקת האייקון' : 'מחיקה לגמרי…'}</button>
+        ${el ? '' : '<p class="hint">מחיקה לגמרי: האלמנט לא יופיע בשום מקום, לא בכרטיס ולא בפתוח. אפשר לשחזר מהרשימה.</p>'}</section>`;
+    const sizeSec = el ? `<section><h3>גודל האייקון</h3><div class="slide"><input type="range" data-ed="size" ${outP(ic.size, 10, 64)}><output>${ic.size}</output></div></section>`
+      : photo || hasText ? `<section><h3>${photo ? 'גודל התמונה' : 'גודל הטקסט'}</h3><div class="slide"><input type="range" data-ed="size" ${photo ? outP(b.sz, 20, 100) : outP(b.fs, 10, 64)}><output>${photo ? b.sz + '%' : b.fs}</output></div></section>` : '';
+    const iconSec = el ? `<section><h3>איזה אייקון</h3>${iconPicker(b, true)}${colorRow(ic)}</section>`
+      : photo ? '' : `<section><h3>אייקון של השדה</h3>
+        ${iconPicker(b, false)}
         ${ic ? `<div class="seg sm">${L.ICON_POS.map(([pp, l]) => `<button type="button" class="${ic.pos === pp ? 'on' : ''}" data-ed="ipos" data-v="${pp}">${l}</button>`).join('')}</div>
           <div class="slide"><span>גודל</span><input type="range" data-ed="isize" ${outP(ic.size, 10, 64)}><output>${ic.size}</output></div>
-          ${L.ICONS[ic.k] ? `<div class="icol"><span>צבע האייקון</span><div class="swt">${['', ...SWATCHES.slice(1, 11)].map(c => `<button type="button" class="${(ic.color || '') === c ? 'on' : ''}" data-ed="icolor" data-c="${c}" style="${c ? `background:${c}` : ''}" title="${c || 'כמו הטקסט'}" aria-label="${c || 'כמו הטקסט'}">${c ? '' : 'A'}</button>`).join('')}</div></div>` : ''}` : ''}
-        <p class="hint">אפשר להעלות תמונה קטנה משלכם (עד ${L.ICON_MAX_COUNT}). היא מוקטנת ל-64 פיקסלים.</p></section>`}
+          ${L.ICONS[ic.k] ? colorRow(ic) : ''}
+          <button type="button" class="ly-btn quiet" data-ed="detach">הפרדת האייקון לאלמנט נפרד שמזיזים לבד</button>` : ''}
+        <p class="hint">אפשר להעלות תמונה קטנה משלכם (עד ${L.ICON_MAX_COUNT}). היא מוקטנת ל-64 פיקסלים.</p></section>`;
+    p.innerHTML = `<h2>${el ? 'אייקון' : esc(fd.label)}</h2>
+      ${vis}
+      <section><h3>רוחב בשורה</h3><div class="seg">${WIDTHS.map(([w, l]) => `<button type="button" class="${b.w === w ? 'on' : ''}" data-ed="w" data-v="${w}">${l}</button>`).join('')}</div>
+        <div class="slide"><input type="range" data-ed="wslide" ${outP(b.w, 10, 100)}><output>${b.w}%</output></div>
+        <p class="hint">אפשר גם לגרור את הקצה השמאלי של האלמנט בתצוגה.</p></section>
+      <section><h3>מיקום בשורה</h3>
+        <label class="chk"><input type="checkbox" data-ed="grow" ${b.grow ? 'checked' : ''}> להתמלא בשארית השורה</label>
+        <label class="chk"><input type="checkbox" data-ed="nl" ${b.nl ? 'checked' : ''}> להתחיל שורה חדשה</label>
+        ${ed.view === 'card' ? `<label class="chk"><input type="checkbox" data-ed="bottom" ${b.bottom ? 'checked' : ''}> להצמיד לתחתית הכרטיס</label>` : ''}
+        <div class="seg sm" role="group" aria-label="יישור אנכי בשורה">${[['', 'כמו השורה'], ...L.FLEX_ITEMS].map(([v, l]) => `<button type="button" class="${(b.self || '') === v ? 'on' : ''}" data-ed="self" data-v="${v}">${l}</button>`).join('')}</div></section>
+      ${sizeSec}
+      ${photo ? `<section><h3>צורת התמונה</h3><div class="masks">${L.MASK_KEYS.map(m => `<button type="button" class="${b.mask === m ? 'on' : ''}" data-ed="mask" data-v="${m}" title="${L.MASKS[m][0]}" aria-label="${L.MASKS[m][0]}">${L.maskPreview(m)}</button>`).join('')}</div></section>` : ''}
+      ${photo || el ? '' : `<section><h3>כותרת קטנה מעל השדה</h3><input type="text" data-ed="label" maxlength="30" value="${esc(b.label || '')}" placeholder="בלי כותרת"></section>`}
+      ${iconSec}
       ${flexSection()}
-      <section class="foot"><button type="button" class="ly-btn quiet" data-ed="fieldreset">איפוס השדה לברירת המחדל</button></section>`;
+      ${el ? '' : '<section class="foot"><button type="button" class="ly-btn quiet" data-ed="fieldreset">איפוס האלמנט לברירת המחדל</button></section>'}`;
   }
   function paintTb() {
     const tb = $('.ly-tb'), b = cur();
     if (!b) { tb.hidden = true; return; }
-    const photo = b.f === 'photo', memo = b.f === 'memories';
+    const photo = b.f === 'photo', memo = b.f === 'memories', iel = isEl(b);
     const fnt = L.FONTS.find(f => f.id === b.font) || L.FONTS[0];
     const sep = '<i class="tsep"></i>';
     const align = ['end', 'center', 'start'].map(a => `<button type="button" class="tb ${b.align === a ? 'on' : ''}" data-ed="align" data-v="${a}" aria-label="יישור ${a === 'start' ? 'לימין' : a === 'end' ? 'לשמאל' : 'למרכז'}" title="${a === 'start' ? 'לימין' : a === 'end' ? 'לשמאל' : 'למרכז'}">${svg(ALIGN_ICON[a])}</button>`).join('');
-    const size = photo ? `<button type="button" class="tb" data-ed="step" data-d="-5" aria-label="הקטנה">−</button><span class="tval">${b.sz}%</span><button type="button" class="tb" data-ed="step" data-d="5" aria-label="הגדלה">+</button>`
+    const size = iel ? `<button type="button" class="tb" data-ed="step" data-d="-2" aria-label="הקטנה">−</button><span class="tval">${b.icon.size}</span><button type="button" class="tb" data-ed="step" data-d="2" aria-label="הגדלה">+</button>` : photo ? `<button type="button" class="tb" data-ed="step" data-d="-5" aria-label="הקטנה">−</button><span class="tval">${b.sz}%</span><button type="button" class="tb" data-ed="step" data-d="5" aria-label="הגדלה">+</button>`
       : `<button type="button" class="tb" data-ed="step" data-d="-1" aria-label="הקטנת הטקסט">A<small>−</small></button><span class="tval">${b.fs}</span><button type="button" class="tb" data-ed="step" data-d="1" aria-label="הגדלת הטקסט">A<small>+</small></button>`;
     let html;
-    if (photo) html = `<span class="tlab">צורה</span><button type="button" class="tb wide" data-ed="pop" data-p="mask">${esc(L.MASKS[b.mask || 'soft'][0])} ▾</button>${sep}${size}${sep}${align}`;
+    if (iel) html = `<span class="tlab">אייקון</span>${size}${sep}${align}`;
+    else if (photo) html = `<span class="tlab">צורה</span><button type="button" class="tb wide" data-ed="pop" data-p="mask">${esc(L.MASKS[b.mask || 'soft'][0])} ▾</button>${sep}${size}${sep}${align}`;
     else if (memo) html = `${align}`;
     else html = `<button type="button" class="tb font" data-ed="pop" data-p="font" style="font-family:${fnt.css}">${esc(fnt.label)} ▾</button>${sep}${size}${sep}
       <button type="button" class="tb ${b.bold ? 'on' : ''}" data-ed="bold" aria-pressed="${!!b.bold}" aria-label="מודגש"><b>B</b></button>
@@ -202,18 +235,32 @@ export function openEditor(cfg) {
 
   // ---------------- edits ----------------
   const MIN = { fs: 10, sz: 20 };
-  function setSize(b, v) { if (b.f === 'photo') b.sz = Math.max(20, Math.min(100, v)); else b.fs = Math.max(10, Math.min(64, v)); }
+  const sizeOf = b => isEl(b) ? b.icon.size : b.f === 'photo' ? b.sz : b.fs;
+  function setSize(b, v) { if (isEl(b)) b.icon.size = Math.max(10, Math.min(64, v)); else if (b.f === 'photo') b.sz = Math.max(20, Math.min(100, v)); else b.fs = Math.max(10, Math.min(64, v)); }
   function moveBlock(from, to) {
-    const a = blocks(), i = a.findIndex(b => b.f === from), j = a.findIndex(b => b.f === to);
+    const a = blocks(), i = a.findIndex(b => bidOf(b) === from), j = a.findIndex(b => bidOf(b) === to);
     if (i < 0 || j < 0 || i === j) return;
     mutate(() => a.splice(j, 0, a.splice(i, 1)[0]));
     paint();
   }
   function toggle(f, v) {
-    const arr = ed.draft[v].blocks, i = arr.findIndex(b => b.f === f);
+    const arr = ed.draft[v].blocks, i = arr.findIndex(b => bidOf(b) === f);
     mutate(() => {
       if (i >= 0) { ed.stash[v][f] = arr.splice(i, 1)[0]; if (ed.sel === f && v === ed.view) ed.sel = null; }
-      else { arr.push(ed.stash[v][f] || L.newBlock(f, v)); if (v === ed.view) ed.sel = f; }
+      else {
+        const other = ed.draft[v === 'card' ? 'detail' : 'card'].blocks.find(b => bidOf(b) === f);
+        arr.push(ed.stash[v][f] || (L.FIELDS[f] ? L.newBlock(f, v) : { ...clone(other), w: v === 'card' ? 15 : 10 }));
+        if (v === ed.view) ed.sel = f;
+      }
+    });
+    paint();
+  }
+  function deleteField(f) {
+    if (!confirm(`למחוק את ״${L.FIELDS[f].label}״ לגמרי?\n\nהוא לא יופיע בשום מקום: לא בכרטיס ולא בכרטיס הפתוח.\nאפשר לשחזר אותו מהרשימה (״נמחקו לגמרי״), ואפשר לבטל עם ביטול פעולה.`)) return;
+    mutate(() => {
+      for (const v of ['card', 'detail']) { const a = ed.draft[v].blocks, i = a.findIndex(b => bidOf(b) === f); if (i >= 0) a.splice(i, 1); delete ed.stash[v][f]; }
+      ed.draft.deleted = [...new Set([...(ed.draft.deleted || []), f])];
+      if (ed.sel === f) ed.sel = null;
     });
     paint();
   }
@@ -256,6 +303,16 @@ export function openEditor(cfg) {
     else if (a === 'undo') jump(ed.hist, ed.fut);
     else if (a === 'redo') jump(ed.fut, ed.hist);
     else if (a === 'tog') toggle(el.dataset.f, v);
+    else if (a === 'addicon') {
+      if (iconCount() >= L.ICON_EL_MAX) return;
+      const id = nextIconId(); mutate(() => { blocks().push(L.newIconBlock(ed.view, id)); ed.sel = id; }); paint();
+    }
+    else if (a === 'delfield') deleteField(el.dataset.f);
+    else if (a === 'delel') { const f = el.dataset.f; mutate(() => { for (const vw of ['card', 'detail']) { const arr = ed.draft[vw].blocks, i = arr.findIndex(x => bidOf(x) === f); if (i >= 0) arr.splice(i, 1); delete ed.stash[vw][f]; } if (ed.sel === f) ed.sel = null; }); paint(); }
+    else if (a === 'restore') {
+      const f = el.dataset.f;
+      mutate(() => { ed.draft.deleted = (ed.draft.deleted || []).filter(x => x !== f); for (const vw of ['card', 'detail']) ed.draft[vw].blocks.push(L.newBlock(f, vw)); ed.sel = null; }); paint();
+    }
     else if (a === 'mv' && ed.sel) { const a2 = blocks(), i = a2.findIndex(x => x.f === ed.sel), j = i + +el.dataset.d; if (j >= 0 && j < a2.length) moveBlock(ed.sel, a2[j].f); }
     else if (a === 'cancel') close(true);
     else if (a === 'save') save();
@@ -269,7 +326,7 @@ export function openEditor(cfg) {
       else if (a === 'align') mutate(() => { b.align = v; }), repaintLive(), paintPanel();
       else if (a === 'bold') mutate(() => { b.bold = !b.bold; }), repaintLive();
       else if (a === 'italic') mutate(() => { b.italic = !b.italic; }), repaintLive();
-      else if (a === 'step') mutate(() => setSize(b, (b.f === 'photo' ? b.sz : b.fs) + +el.dataset.d), 'step'), repaintLive(), paintPanel();
+      else if (a === 'step') mutate(() => setSize(b, sizeOf(b) + +el.dataset.d), 'step'), repaintLive(), paintPanel();
       else if (a === 'pop') { ed.pop = ed.pop === el.dataset.p ? null : el.dataset.p; paintTb(); }
       else if (a === 'font') { mutate(() => { b.font = v; }); L.ensureFonts([v]); ed.pop = null; repaintLive(); paintPanel(); }
       else if (a === 'color') { mutate(() => { if (el.dataset.c) b.color = el.dataset.c; else delete b.color; }); ed.pop = null; repaintLive(); }
@@ -281,8 +338,19 @@ export function openEditor(cfg) {
       }
       else if (a === 'ipos' && b.icon) mutate(() => { b.icon.pos = v; }), paint();
       else if (a === 'icolor' && b.icon) mutate(() => { if (el.dataset.c) b.icon.color = el.dataset.c; else delete b.icon.color; }), paint();
+      else if (a === 'detach' && b.icon && !isEl(b)) {
+        if (iconCount() >= L.ICON_EL_MAX) { toast('אפשר עד ' + L.ICON_EL_MAX + ' אייקונים נפרדים'); return; }
+        mutate(() => {
+          const id = nextIconId(), nb = L.newIconBlock(ed.view, id, b.icon.k);
+          nb.icon = { k: b.icon.k, pos: 'start', size: Math.max(b.icon.size, 24), ...(b.icon.color ? { color: b.icon.color } : {}) };
+          nb.align = b.align === 'end' ? 'end' : 'center'; nb.w = 12;
+          const arr = blocks(); arr.splice(arr.indexOf(b), 0, nb);
+          delete b.icon; if (b.w > 85) b.w = 85; ed.sel = id;
+        });
+        paint();
+      }
       else if (a === 'upload') ov.querySelector('#ly-file').click();
-      else if (a === 'fieldreset') mutate(() => { const d = L.newBlock(b.f, ed.view); Object.keys(b).forEach(k => delete b[k]); Object.assign(b, clone(d)); }), paint();
+      else if (a === 'fieldreset' && !isEl(b)) mutate(() => { const d = L.newBlock(b.f, ed.view); Object.keys(b).forEach(k => delete b[k]); Object.assign(b, clone(d)); }), paint();
     }
   });
   ov.addEventListener('input', e => {
@@ -290,7 +358,7 @@ export function openEditor(cfg) {
     if (a === 'kid') { ed.kidId = el.value; paintStage(); paintTb(); return; }
     if (a === 'gap') { mutate(() => { ed.draft[ed.view].gap = +el.value; }, 'gap'); el.nextElementSibling.textContent = el.value; paintStage(); paintTb(); return; }
     if (!b) return;
-    if (a === 'size') { mutate(() => setSize(b, +el.value), 'size'); el.nextElementSibling.textContent = b.f === 'photo' ? b.sz + '%' : b.fs; repaintLive(); }
+    if (a === 'size') { mutate(() => setSize(b, +el.value), 'size'); el.nextElementSibling.textContent = b.f === 'photo' ? b.sz + '%' : sizeOf(b); repaintLive(); }
     else if (a === 'wslide') { mutate(() => { b.w = +el.value; }, 'w'); el.nextElementSibling.textContent = b.w + '%'; paintStage(); paintTb(); }
     else if (a === 'isize' && b.icon) { mutate(() => { b.icon.size = +el.value; }, 'isize'); el.nextElementSibling.textContent = b.icon.size; paintStage(); }
     else if (a === 'label') { mutate(() => { const t = el.value.replace(/[<>]/g, '').slice(0, 30); if (t.trim()) b.label = t.trim(); else delete b.label; }, 'label'); paintStage(); }
@@ -298,7 +366,7 @@ export function openEditor(cfg) {
   });
   ov.addEventListener('change', async e => {
     const el = e.target;
-    if (el.dataset.ed === 'grow' || el.dataset.ed === 'nl') {
+    if (el.dataset.ed === 'grow' || el.dataset.ed === 'nl' || el.dataset.ed === 'bottom') {
       const b = cur(); if (!b) return;
       mutate(() => { if (el.checked) b[el.dataset.ed] = true; else delete b[el.dataset.ed]; }); paint(); return;
     }
@@ -385,7 +453,7 @@ export function openEditor(cfg) {
   async function save() {
     if (ed.busy) return;
     const out = L.cleanLayout(ed.draft);
-    if (!out.card.blocks.length || !out.detail.blocks.length) { toast('צריך לפחות שדה אחד בכל תצוגה'); return; }
+    if (!out.card.blocks.some(x => !L.isIconEl(x)) || !out.detail.blocks.some(x => !L.isIconEl(x))) { toast('צריך לפחות שדה אחד בכל תצוגה'); return; }
     ed.busy = true; $('[data-ed=save]').disabled = true;
     try { await cfg.onSave(L.pruneIcons(out)); ed.dirty = false; close(false); }
     catch (err) { console.error(err); toast('השמירה לא הצליחה. נסו שוב'); $('[data-ed=save]').disabled = false; }
