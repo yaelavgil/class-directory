@@ -15,6 +15,9 @@ Live: https://yaelavgil.github.io/class-directory/
   then sends the invitation by hand (WhatsApp / email buttons — no automatic sending, because there is no Blaze plan).
 - Settings (admin → הגדרות): `claimMode` self/approve; `newKidMode` self/approve (a parent whose child is not on the list creates the card at
   once, in one batch with their member document; default approve); `kidsEdit` (may a child's own account, role viewer, edit; default off).
+  `addParents` (default on) and `addStudents` (default off) decide who gets the small "+ ילד/ה" button and the "not found, add" screen. Managers always may.
+  A student's addition is always a request for the managers (the rules only let role parent create a card). The rules know only `joinMode` and
+  `newKidMode`, so saving writes them too: parents off forces `newKidMode: approve`, and `joinMode` is `open` only when parents may add without approval.
 - Only admins and members tied to a child (`members/{me}.kids` not empty) can read the cards. Parents edit only their own child.
 - A parent whose child is not on the list can add them: the full form (details + photo) goes to the admins as a request (`newKid` on the request, 480px crop only); nothing is created until an admin approves. Photos: camera/gallery/file/drag/paste; JPEG/PNG/WEBP/GIF/AVIF open natively; iPhone HEIC/HEIF (which Chrome and Firefox cannot open) is decoded in the browser by `libheif-js@1.23.7` (LGPL-3.0, unmodified), loaded lazily from jsDelivr and pinned by SRI hash. `heic2any` was tried first and rejects current iPhone files.
 - Cards carry `verified/verifiedAt/verifiedBy`: set when a linked parent confirms ("this is my child", or the one-tap "הפרטים נכונים") or saves the card. Unverified cards show "ממתין לאישור ההורים"; admins get a filter + count. An admin's own edits do not verify.

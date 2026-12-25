@@ -123,7 +123,11 @@ const isAdmin = () => st.member?.role === 'admin';
 const isLinked = () => isAdmin() || (st.member?.kids || []).length > 0;
 const claimOpen = () => (st.dir?.settings?.claimMode || 'self') === 'self';
 // Settings the admin chooses: may a parent add a child who is not on the list without approval, and may a child's own account edit.
-const newKidSelf = () => claimOpen() && st.dir?.settings?.newKidMode === 'self';
+// Who may add a child who is not on the list. Managers always may. Unset: parents yes (unless the old joinMode said managers only), students no.
+const addParentsOn = () => { const s = st.dir?.settings || {}; return s.addParents !== undefined ? s.addParents !== false : s.joinMode !== 'admin'; };
+const addStudentsOn = () => st.dir?.settings?.addStudents === true;
+const canAddKid = () => isAdmin() || (st.member?.role === 'parent' && addParentsOn()) || (st.member?.role === 'viewer' && addStudentsOn());
+const newKidSelf = () => claimOpen() && addParentsOn() && st.dir?.settings?.newKidMode === 'self';
 const myEditOk = () => st.member?.role !== 'viewer' || st.dir?.settings?.kidsEdit === true;
 // A card is "verified" once a linked parent confirmed it ("this is my child") or saved a change. An admin's own edits do not count.
 const isParentOf = k => !!st.user && (k.parentEmails || []).includes(st.user.email) && myEditOk();
@@ -523,7 +527,6 @@ function dirView() {
   const base = isAdmin() && st.onlyUnverified ? all.filter(k => !k.verified) : all;
   const kids = q ? base.filter(k => [fullName(k), ...kidAddresses(k).map(a => a.addr), ...(k.parents || []).map(p => p.name)].join(' ').includes(q)) : base;
   const pend = st.requests.length;
-  const canAdd = isAdmin() || st.dir.settings?.joinMode === 'open';
   return `${titleBlock()}${userBar()}${greetBlock()}
   <div class="toolbar">
     <input type="search" class="search" placeholder="חיפוש ילד/ה, הורה או רחוב" value="${esc(st.q)}" data-act="search">
@@ -534,13 +537,12 @@ function dirView() {
       <button class="chip-btn" data-act="admin" data-tab="settings">הגדרות</button>
       <button class="chip-btn" data-act="layoutedit" title="עיצוב הכרטיס של כולם">✎ עורך</button>
       <button class="chip-btn" data-act="invite">🔗 קישור להזמנה</button>` : ''}
+    ${canAddKid() ? `<button class="chip-btn add" data-act="add" title="ילד/ה שלא מופיע/ה ברשימה">+ ילד/ה</button>` : ''}
   </div>
   <section class="grid">
-    ${canAdd && !q ? `<button class="addcard" data-act="add" aria-label="הוספת ילד/ה"><span>+ הוסף</span></button>` : ''}
     ${kids.map(card).join('') || `<p class="muted">לא נמצאו תוצאות.</p>`}
   </section>
   <section class="list" aria-label="רשימת הילדים">
-    ${canAdd && !q ? `<button class="addrow" data-act="add">+ הוספת ילד/ה</button>` : ''}
     ${listSections(kids) || `<p class="muted">לא נמצאו תוצאות.</p>`}
   </section>`;
 }
@@ -659,6 +661,7 @@ function kidDialog(k, opts = {}) {
   const f = fields();
   const isNew = !k;
   const asReq = !!opts.request;
+  const direct = asReq && newKidSelf() && !opts.force;   // created at once, versus sent to the managers
   k = k || { first: opts.first || '', last: opts.last || '', bookName: '', gender: '', birth: '', address: '', kidPhone: '', parents: [{ role: 'אמא', name: '', phone: '' }, { role: 'אבא', name: '', phone: '' }], parentEmails: [] };
   // Offered pre-filled from the name, for the parent to confirm or correct.
   const bookName = k.bookName || fullName(k);
@@ -681,8 +684,8 @@ function kidDialog(k, opts = {}) {
     ${f.address ? `<input class="paddr" name="paddr" placeholder="כתובת של ${esc(p.role || 'ההורה')}" value="${esc(p.address || '')}" data-maxlen="60">` : ''}</div>`;
   const d = openDialog(`
     <h2>${asReq ? `הוספת ${esc(opts.first || 'הילד/ה')} לדף הקשר` : isNew ? 'הוספת ילד/ה' : `עריכת ${esc(fullName(k))}`}</h2>
-    ${asReq ? `<p class="hint">${newKidSelf() ? 'אחרי השמירה הילד/ה נכנס/ת לדף ואתם רואים את הכיתה.' : 'הפרטים נשלחים למנהלי הדף. אחרי האישור הילד/ה נכנס/ת לדף, ואתם רואים את הכיתה.'} אפשר למלא כמה שיש עכשיו ולהשלים אחר כך.</p>` : ''}
-    <form data-form="kid" class="${sep ? 'sepaddr' : ''}" data-id="${isNew ? '' : k.id}" ${asReq ? 'data-mode="request"' : ''}>
+    ${asReq ? `<p class="hint">${direct ? 'אחרי השמירה הילד/ה נכנס/ת לדף ואתם רואים את הכיתה.' : 'הפרטים נשלחים למנהלי הדף. אחרי האישור הילד/ה נכנס/ת לדף, ואתם רואים את הכיתה.'} אפשר למלא כמה שיש עכשיו ולהשלים אחר כך.</p>` : ''}
+    <form data-form="kid" class="${sep ? 'sepaddr' : ''}" data-id="${isNew ? '' : k.id}" ${asReq ? `data-mode="request" ${direct ? 'data-direct="1"' : ''}` : ''}>
       ${f.photo ? `<div class="photoedit"><button type="button" class="photo" data-act="dlgphoto" aria-label="בחירת תמונה">${k.photo ? `<img src="${esc(k.photo)}" alt="">` : `<span class="initials">+</span>`}</button>
         <div><button type="button" class="btn ghost" data-act="dlgphoto">${k.photo ? 'החלפה / מיקום וזום' : 'בחירת תמונה'}</button>
         ${k.photo ? `<button type="button" class="link danger" data-act="delphoto">הסרת התמונה</button>` : ''}</div>
@@ -708,9 +711,9 @@ function kidDialog(k, opts = {}) {
       <div class="prows">${rows.map(pRow).join('')}</div>
       <button type="button" class="link" data-act="addprow">+ הוספת הורה</button>
       ${admin ? `<p class="hint">מייל בשורת הורה נותן לו הרשאה לערוך את הכרטיס. מחיקת המייל מסירה את ההרשאה.</p>` : ''}
-      ${asReq && !newKidSelf() ? `<label>הנייד שלכם<input name="reqphone" type="tel" dir="ltr" placeholder="05X-XXXXXXX"><small class="hint">כדי שהמנהלת תשלח לכם את הקישור בוואטסאפ.</small></label>` : ''}
+      ${asReq && !direct ? `<label>הנייד שלכם<input name="reqphone" type="tel" dir="ltr" placeholder="05X-XXXXXXX"><small class="hint">כדי שהמנהלת תשלח לכם את הקישור בוואטסאפ.</small></label>` : ''}
       <div class="dlg-actions">
-        <button class="btn">${asReq ? (newKidSelf() ? 'הוספה' : 'שליחה לאישור') : 'שמירה'}</button>
+        <button class="btn">${asReq ? (direct ? 'הוספה' : 'שליחה לאישור') : 'שמירה'}</button>
         ${isNew ? '' : `<button type="button" class="btn ghost danger" data-act="softdel" data-id="${k.id}">${isAdmin() ? 'הסרה מהכיתה (ילד/ה עזב/ה)' : 'מחיקת הכרטיס'}</button>`}
       </div>
     </form>`, 'kid-dlg');
@@ -851,18 +854,19 @@ function fillAdmin(d = $('dialog.admin-dlg')) {
         <p class="lines hint">בוחרים סט איורים, גוררים כל איור למקום אחר וקובעים שקיפות.<br>רואים תצוגה מקדימה בעמוד, ורק אחרי אישור הרקע מוחלף.</p>
         <div><button type="button" class="btn ghost" data-act="bgedit">עריכת הרקע בעמוד</button></div>
       </fieldset>
-      <fieldset class="span2 optset"><legend>איך מוסיפים ילדים</legend>
-        <label class="opt"><input type="radio" name="joinMode" value="roster" ${(s.joinMode || 'roster') === 'roster' ? 'checked' : ''}><span><b>מרשימת המורה</b><small>הורים מחפשים את שם הילד/ה שלהם.</small></span></label>
-        <label class="opt"><input type="radio" name="joinMode" value="open" ${s.joinMode === 'open' ? 'checked' : ''}><span><b>הורה מאושר מוסיף כרטיס</b><small>הורה יכול להוסיף כרטיס לילד/ה שלו.</small></span></label>
-        <label class="opt"><input type="radio" name="joinMode" value="admin" ${s.joinMode === 'admin' ? 'checked' : ''}><span><b>רק מנהלים</b><small>אף אחד אחר לא מוסיף כרטיסים.</small></span></label>
-      </fieldset>
       <fieldset class="span2 optset"><legend>איך הורה מתחבר לילד/ה שלו</legend>
         <label class="opt"><input type="radio" name="claimMode" value="self" ${(s.claimMode || 'self') === 'self' ? 'checked' : ''}><span><b>כל מי שיש לו את הקישור מתחבר לבד</b><small>בוחר את הילד/ה, מאשר, ומקושר מיד, גם הורה שני.<br>אם נכנס מישהו שלא אמור, מסירים אותו בלשונית ״הצטרפו לאחרונה״.</small></span></label>
         <label class="opt"><input type="radio" name="claimMode" value="approve" ${s.claimMode === 'approve' ? 'checked' : ''}><span><b>כל הורה מחכה לאישור (הכי סגור)</b><small>שום קישור לא נוצר בלי אישור שלכם.</small></span></label>
       </fieldset>
-      <fieldset class="span2 optset"><legend>ילד/ה שלא מופיע/ה ברשימה</legend>
-        <label class="opt"><input type="radio" name="newKidMode" value="self" ${s.newKidMode === 'self' ? 'checked' : ''}><span><b>ההורה מוסיף ללא אישור</b><small>הכרטיס נוצר מיד והילד/ה נכנס/ת לכיתה.<br>כרטיס שנוסף בטעות מוחקים בסל.<br>עובד רק כשההתחברות לבד פתוחה.</small></span></label>
-        <label class="opt"><input type="radio" name="newKidMode" value="approve" ${s.newKidMode !== 'self' ? 'checked' : ''}><span><b>ההוספה מחכה לאישור שלכם</b><small>הפרטים מגיעים אליכם בלשונית ״בקשות״.</small></span></label>
+      <fieldset class="span2 optset"><legend>מי יכול להוסיף ילד/ה שלא מופיע/ה ברשימה</legend>
+        <label class="opt"><input type="checkbox" name="addParents" ${addParentsOn() ? 'checked' : ''}><span><b>הורים</b><small>בכפתור ״+ ילד/ה״ ובמסך ״לא מצאתי את הילד/ה״.</small></span></label>
+        <label class="opt"><input type="checkbox" name="addStudents" ${addStudentsOn() ? 'checked' : ''}><span><b>תלמידים</b><small>חשבון של ילד/ה. ההוספה תמיד מחכה לאישור שלכם.</small></span></label>
+        <p class="lines hint">בלי סימון: רק מנהלות מוסיפות. מנהלות תמיד יכולות.</p>
+        <div class="subopt">
+          <p class="lbl">כשהורה מוסיף</p>
+          <label class="opt"><input type="radio" name="newKidMode" value="approve" ${s.newKidMode !== 'self' ? 'checked' : ''}><span><b>ההוספה מחכה לאישור שלכם</b><small>הפרטים מגיעים אליכם בלשונית ״בקשות״.</small></span></label>
+          <label class="opt"><input type="radio" name="newKidMode" value="self" ${s.newKidMode === 'self' ? 'checked' : ''}><span><b>ההורה מוסיף ללא אישור</b><small>הכרטיס נוצר מיד והילד/ה נכנס/ת לכיתה.<br>כרטיס שנוסף בטעות מוחקים בסל.<br>עובד רק כשההתחברות לבד פתוחה.</small></span></label>
+        </div>
       </fieldset>
       <fieldset class="span2 optset"><legend>עריכה על ידי הילדים</legend>
         <label class="opt"><input type="radio" name="kidsEdit" value="no" ${s.kidsEdit !== true ? 'checked' : ''}><span><b>הילדים רק צופים</b><small>את הפרטים עורכים ההורים והמנהלות.</small></span></label>
@@ -1023,7 +1027,10 @@ const onAction = guard(async el => {
   }
   else if (a === 'signout') await api.signOut();
   else if (a === 'cancelreq') await api.cancelRequest(st.dirId, st.user);
-  else if (a === 'add') kidDialog(null);
+  else if (a === 'add') {
+    if (isAdmin() || (st.member?.role !== 'viewer' && newKidSelf() && st.dir.settings.joinMode === 'open')) kidDialog(null);   // creates the card at once (the rules check it)
+    else kidDialog(null, { request: true, force: true });   // a student, or approval is needed: it goes to the managers as a request
+  }
   else if (a === 'edit') { el.closest('dialog.sheet')?.close(); kidDialog(st.kids.find(k => k.id === id)); }
   else if (a === 'open') contactSheet(st.kids.find(k => k.id === id));
   else if (a === 'admin') adminDialog(el.dataset.tab);
@@ -1223,7 +1230,7 @@ document.addEventListener('submit', e => {
       if (f.elements.bookName && !data.bookName) data.bookName = `${data.first} ${data.last}`.trim();
       if (sepMode) data.address = '';   // the shared address is replaced by the one on each parent
       if (isAdmin() && f.dataset.mode !== 'request') data.parentEmails = [...new Set(rowsData.map(p => p.email).filter(Boolean))];
-      if (f.dataset.mode === 'request' && newKidSelf()) {
+      if (f.dataset.mode === 'request' && f.dataset.direct === '1') {
         // Allowed by the admin: the card is created at once and I am its parent (one batch, checked by the rules).
         const kidId = api.newKidId(st.dirId);
         Object.assign(data, verifyPatch());
@@ -1237,7 +1244,7 @@ document.addEventListener('submit', e => {
         const phone = v('reqphone');
         if (phone && !phoneOk(phone)) { toast('המספר לא נראה תקין'); return; }
         await api.requestJoin(st.dirId, { ...st.user, name: st.user.name || st.claim?.yourname || '' }, {
-          role: 'parent', kids: [], kidLabels: [], note: '', phone,
+          role: st.member?.role === 'viewer' ? 'viewer' : 'parent', kids: [], kidLabels: [], note: '', phone,
           newKid: { ...data, photo: f._photo?.photo || '' },   // the 480px crop only; the card keeps no larger original
         });
         f.closest('dialog').close(); st.claim = null; toast('נשלח למנהלי הדף ✓');
@@ -1301,9 +1308,13 @@ document.addEventListener('submit', e => {
       toast(`נוספו ${kids.length} ילדים`); fillAdmin();
     } else if (kind === 'settings') {
       const fl = {}; for (const [k] of FIELD_DEFS) fl[k] = f.elements['f_' + k].checked;
+      // The rules only know joinMode and newKidMode, so the two choices are written in those terms too:
+      // direct creation stays closed unless parents may add AND the admin chose "without approval".
+      const newKidMode = f.addParents.checked ? f.newKidMode.value : 'approve';
+      const joinMode = f.addParents.checked && newKidMode === 'self' ? 'open' : 'roster';
       await api.updateDir(st.dirId, {
         title: v('title'), year: v('year'), school: v('school'), city: v('city'), color: f.color.value, doodles: f.doodles.checked,
-        settings: { joinMode: f.joinMode.value, claimMode: f.claimMode.value, newKidMode: f.newKidMode.value, kidsEdit: f.kidsEdit.value === 'yes', fields: fl },
+        settings: { joinMode: joinMode, claimMode: f.claimMode.value, newKidMode: newKidMode, addParents: f.addParents.checked, addStudents: f.addStudents.checked, kidsEdit: f.kidsEdit.value === 'yes', fields: fl },
       });
       toast('ההגדרות נשמרו ✓');
     }

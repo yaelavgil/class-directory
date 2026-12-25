@@ -142,12 +142,7 @@ details summary{cursor:pointer;color:var(--accent);font-size:14px;margin:6px 0}
   .round{width:32px;height:32px}
   .editbtn{top:6px;inset-inline-start:auto;inset-inline-end:6px;width:30px;height:30px}
   .flag{top:auto;bottom:6px}
-  .addcard{min-height:64px}
-  .addcard span{width:auto;height:auto;border-radius:999px;padding:6px 24px;font-size:26px}
 }
-.addcard{align-self:stretch;min-height:200px;background:none;border:0;cursor:pointer;display:grid;place-items:center;font-family:var(--hand);font-weight:700;font-size:30px;color:var(--ink)}
-.addcard span{width:150px;height:150px;border-radius:50%;border:2px dashed var(--ink);display:grid;place-items:center}
-.addcard:hover span{background:rgba(255,255,255,.4)}
 
 dialog{border:0;border-radius:18px;padding:22px;width:min(640px,calc(100vw - 24px));max-height:calc(100vh - 32px);overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.3);color:var(--ink);font-family:var(--ui)}
 dialog::backdrop{background:rgba(30,35,55,.45)}
@@ -264,7 +259,6 @@ button.photo{border:0;padding:0;cursor:zoom-in;font:inherit}
 .rtext .bd{font-style:normal;font-size:11px;font-weight:700;background:#fff3d6;border-radius:999px;padding:0 7px;justify-self:start;margin:1px 0}
 .chev{color:#b5bccb;font-size:22px}
 .dot{width:8px;height:8px;border-radius:50%;background:#f0a83c}
-.addrow{all:unset;box-sizing:border-box;display:block;width:100%;padding:12px 16px;font-weight:700;color:var(--accent);cursor:pointer;border-bottom:1px solid rgba(0,0,0,.06)}
 
 dialog.sheet{padding:0 0 18px;width:min(460px,calc(100vw - 24px));overflow-x:hidden}
 @media (max-width:560px){
@@ -497,3 +491,9 @@ dialog.sheet.ly .lsheet .lgrid{gap:10px 8px}
 .lb .parents .ph:last-child{border:0}
 .lb .pname{flex:none;overflow:visible;white-space:normal;text-overflow:clip}
 .lb .acts{margin-top:2px}
+
+/* The add button: small and quiet, in the toolbar, not a card. */
+.chip-btn.add{background:transparent;border:1.5px dashed rgba(42,42,51,.45);color:var(--ink);font-weight:600}
+.chip-btn.add:hover{background:rgba(255,255,255,.55)}
+.optset .subopt{margin-top:10px;padding-top:10px;border-top:1px dashed #d6dae5;display:grid;gap:6px}
+.optset .subopt .lbl{margin:0 0 2px;font-weight:700}
