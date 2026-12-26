@@ -18,6 +18,11 @@ if (useMock) { mock = await mod('./api-mock.js'); await mock.seedMock(DEMO_DIR);
 
 const { openViewer, openCropper, pickImage, shrinkDataUrl, toOriginal } = await mod('./photo.js');
 const G = await mod('./gallery.js');
+const F = await mod('./fields.js');
+const H = await mod('./history.js');
+const FU = await mod('./fields-ui.js');
+const T = await mod('./table.js');
+const { askPanel } = await mod('./panel.js');
 const { wireTextFields, cleanTextFields, sanitizeText } = await mod('./text.js');
 const { buildLookup, searchNames } = await mod('./names.js');
 const { DOODLE_SETS, cleanBg, resolveDoodles, doodlesHtml } = await mod('./doodles.js');
@@ -118,7 +123,9 @@ const st = {
   onlyUnverified: false,   // admin filter: cards no parent has confirmed yet
   blocked: false,      // this account's email is on the directory's block list
   blockedList: [],
-  view: 'dir',         // 'dir' or 'gallery'
+  view: 'dir',         // 'dir', 'gallery' or 'table' (admins)
+  fdoc: { defs: [], region: 'IL', parentIds: [] },   // the custom card fields (dirs/{d}/public/fields), see fields.js
+  undo: [],            // this admin's recent card changes, newest last
   openEditFor: null,   // a card to open for editing as soon as it arrives (right after a parent links themself)
 };
 const isAdmin = () => st.member?.role === 'admin';
@@ -129,6 +136,8 @@ const claimOpen = () => (st.dir?.settings?.claimMode || 'self') === 'self';
 // Who may add a child who is not on the list. Managers always may. Unset: parents yes (unless the old joinMode said managers only), students no.
 // The photo gallery is off until the manager switches it on (after the new rules are published).
 const galleryOn = () => st.dir?.settings?.galleryOn === true;
+// Custom fields and the students table are off until the manager switches them on (after the matching rules are published).
+const advOn = () => st.dir?.settings?.advOn === true;
 const addParentsOn = () => { const s = st.dir?.settings || {}; return s.addParents !== undefined ? s.addParents !== false : s.joinMode !== 'admin'; };
 const addStudentsOn = () => st.dir?.settings?.addStudents === true;
 const canAddKid = () => isAdmin() || (st.member?.role === 'parent' && addParentsOn()) || (st.member?.role === 'viewer' && addStudentsOn());
@@ -228,6 +237,7 @@ function startMemberSubs() {
     const k = st.openEditFor && ks.find(x => x.id === st.openEditFor);
     if (k) { st.openEditFor = null; kidDialog(k); }
   }));
+  memberSubs.push(api.watchFieldDefs(st.dirId, d => { st.fdoc = F.cleanDoc(d); render(); }));
   if (isAdmin()) {
     memberSubs.push(api.watchRequests(st.dirId, r => { st.requests = r; render(); }));
     memberSubs.push(api.watchMembers(st.dirId, m => { st.members = m; adminSync(); render(); }));
@@ -259,7 +269,8 @@ function render() {
   if (!st.user.verified) { root.innerHTML = shell(verifyView()); return; }
   if (!st.dirId) { homeView(); return; }
   if (!st.member || !isLinked()) { root.innerHTML = shell(claimView()); return; }
-  root.innerHTML = shell(st.view === 'gallery' && galleryOn() ? G.view() : dirView(), true);
+  const tbl = st.view === 'table' && isAdmin() && advOn();
+  root.innerHTML = shell(tbl ? T.view() : st.view === 'gallery' && galleryOn() ? G.view() : dirView(), true);
   if (st.view === 'gallery' && galleryOn()) G.paint();
 }
 
@@ -541,6 +552,7 @@ function dirView() {
       <button class="chip-btn" data-act="admin" data-tab="members">משתמשים</button>
       <button class="chip-btn" data-act="admin" data-tab="roster">רשימת שמות</button>
       <button class="chip-btn" data-act="admin" data-tab="settings">הגדרות</button>
+      ${advOn() ? `<button class="chip-btn" data-act="table">📋 טבלה</button>` : ''}
       <button class="chip-btn" data-act="layoutedit" title="עיצוב הכרטיס של כולם">✎ עורך</button>
       <button class="chip-btn" data-act="invite">🔗 קישור להזמנה</button>` : ''}
     ${galleryOn() ? `<button class="chip-btn" data-act="gallery">📷 גלריה</button>` : ''}
@@ -604,7 +616,10 @@ function contactSheet(k) {
   const actions = `${!k.verified && isParentOf(k) ? `<button class="btn wide" data-act="verify" data-id="${k.id}">✓ הפרטים נכונים</button>` : ''}
     ${!k.verified && !isParentOf(k) ? `<p class="hint pad">הפרטים האלה עוד לא אושרו על ידי ההורים.</p>` : ''}
     ${canEdit(k) ? `<button class="btn ghost wide" data-act="edit" data-id="${k.id}">${I.edit} עריכת הפרטים</button>` : ''}`;
-  if (layout()) return openDialog(`${L.sheetHtml(layout(), k, layoutHelpers())}${actions}`, 'sheet ly');
+  // Custom fields that have an answer (advOn): a plain section under whatever layout the card has.
+  const cxd = advOn() ? F.activeDefs(st.fdoc).filter(d => k.x?.[d.id] !== undefined && k.x[d.id] !== '') : [];
+  const cx = cxd.length ? `<section class="cgroup cxgroup"><h3>פרטים נוספים</h3>${cxd.map(d => `<div class="cxrow"><span class="clabel">${esc(d.label)}</span><span class="cxval">${F.showHtml(d, k.x[d.id], esc)}</span></div>`).join('')}</section>` : '';
+  if (layout()) return openDialog(`${L.sheetHtml(layout(), k, layoutHelpers())}${cx}${actions}`, 'sheet ly');
   const d = openDialog(`
     <div class="sh-head">
       ${f.photo ? `<button class="sh-photo" data-act="photo" data-id="${k.id}" aria-label="הגדלת התמונה">${k.photo ? `<img src="${esc(k.photo)}" alt="">` : `<span class="initials">${esc((k.first || '?')[0])}</span>`}</button>` : ''}
@@ -616,6 +631,7 @@ function contactSheet(k) {
     ${f.address && kidAddresses(k).length ? `<section class="cgroup"><h3>${kidAddresses(k).length > 1 ? 'כתובות' : 'כתובת'}</h3>${kidAddresses(k).map(a => `<a class="caddr" href="${mapsUrl(a.addr, st.dir.city)}" target="_blank" rel="noopener">${I.house}<span>${a.label ? `<b>${esc(a.label)}:</b> ` : ''}${esc(a.addr)}</span><em>פתיחה במפות ›</em></a>`).join('')}</section>` : ''}
     ${shots.length ? `<section class="cgroup"><h3>תמונות משנים קודמות</h3><div class="shots">${shots.map(s => `
       <div class="shot"><button data-act="slotview" data-id="${k.id}" data-slot="${s.slot}" aria-label="${esc(s.label)} של ${esc(fullName(k))}"><img src="${esc(k[s.field])}" alt=""></button><span>${esc(s.short)}</span></div>`).join('')}</div></section>` : ''}
+    ${cx}
     ${actions}
   `, 'sheet');
   return d;
@@ -709,6 +725,7 @@ function kidDialog(k, opts = {}) {
         ${f.address ? `<label class="span2 sharedaddr">כתובת<input name="address" value="${esc(k.address)}" placeholder="רחוב ומספר, יישוב" data-maxlen="60"></label>
         <label class="span2 chk"><input type="checkbox" name="sameaddr" ${sep ? '' : 'checked'}> כתובת אחת למשפחה<small class="hint">אם ההורים גרים בכתובות שונות, מכבים וממלאים כתובת לכל הורה.</small></label>` : ''}
       </div>
+      ${asReq || !advOn() || !F.activeDefs(st.fdoc).length ? '' : `<fieldset class="cxset"><legend>פרטים נוספים</legend><div class="grid2">${F.activeDefs(st.fdoc).map(d => admin || d.parentEdit ? F.inputHtml(d, k.x?.[d.id], esc) : `<div class="cx ro"><span>${esc(d.label)}</span><b>${esc(F.showText(d, k.x?.[d.id], { region: st.fdoc.region })) || '—'}</b><small class="hint">רק מנהלות משנות</small></div>`).join('')}</div></fieldset>`}
       ${f.memories && !asReq ? `<fieldset class="memories">
         <legend>תמונות משנים קודמות</legend>
         <p class="hint">נשמור אותן לספר המחזור בכיתה ו׳.</p>
@@ -725,11 +742,12 @@ function kidDialog(k, opts = {}) {
       </div>
     </form>`, 'kid-dlg');
   d._pRow = pRow;
+  F.wireInputs(d);
 }
 
 function adminDialog(tab) {
   st.adminTab = tab;
-  const d = openDialog(`<header class="dlg-head"><h2>ניהול הדף</h2><p class="hint">${esc(classLabel(st.dir.title))}${st.dir.year ? ` · ${esc(st.dir.year)}` : ''}</p></header><div class="tabs">${[['requests', 'בקשות'], ['recent', 'הצטרפו לאחרונה'], ['members', 'משתמשים'], ['roster', 'רשימת שמות'], ['settings', 'הגדרות'], ['blocked', 'חסומים'], ['trash', 'סל מחזור']]
+  const d = openDialog(`<header class="dlg-head"><h2>ניהול הדף</h2><p class="hint">${esc(classLabel(st.dir.title))}${st.dir.year ? ` · ${esc(st.dir.year)}` : ''}</p></header><div class="tabs">${[['requests', 'בקשות'], ['recent', 'הצטרפו לאחרונה'], ['members', 'משתמשים'], ['roster', 'רשימת שמות'], ['settings', 'הגדרות'], ...(advOn() ? [['fields', 'שדות מותאמים']] : []), ['blocked', 'חסומים'], ['trash', 'סל מחזור']]
     .map(([k, l]) => `<button data-act="tab" data-tab="${k}" class="${k === tab ? 'on' : ''}">${l}</button>`).join('')}</div><div class="tabbody"></div>`, 'admin-dlg');
   fillAdmin(d);
 }
@@ -879,6 +897,10 @@ function fillAdmin(d = $('dialog.admin-dlg')) {
         <label class="opt"><input type="radio" name="kidsEdit" value="no" ${s.kidsEdit !== true ? 'checked' : ''}><span><b>הילדים רק צופים</b><small>את הפרטים עורכים ההורים והמנהלות.</small></span></label>
         <label class="opt"><input type="radio" name="kidsEdit" value="yes" ${s.kidsEdit === true ? 'checked' : ''}><span><b>ילד/ה יכול/ה לערוך את הכרטיס של עצמו/ה</b><small>רק מי שמקושר/ת לכרטיס הזה.</small></span></label>
       </fieldset>
+      <fieldset class="span2 optset"><legend>שדות מותאמים וטבלת תלמידים</legend>
+        <label class="inline"><input type="checkbox" name="advOn" ${advOn() ? 'checked' : ''}> הפעלת שדות מותאמים וטבלת תלמידים</label>
+        <p class="lines hint">שדות נוספים בכרטיס (טלפון, תאריך, בחירה מרשימה ועוד), וטבלה למנהלות עם עריכה, היסטוריית שינויים וביטול.<br>להפעיל רק אחרי שהכללים החדשים פורסמו.</p>
+      </fieldset>
       <fieldset class="span2 optset"><legend>גלריית תמונות</legend>
         <label class="inline"><input type="checkbox" name="galleryOn" ${s.galleryOn === true ? 'checked' : ''}> הפעלת הגלריה</label>
         <p class="lines hint">הורים מקושרים מעלים תמונות לאלבומים, וכל מי שמקושר לכיתה רואה ומוריד.<br>מנהלות מסתירות, מוחקות ומסדרות הכול.<br>להפעיל רק אחרי שהכללים החדשים פורסמו.</p>
@@ -893,8 +915,97 @@ function fillAdmin(d = $('dialog.admin-dlg')) {
     body.innerHTML = del.length ? `<ul class="members">${del.map(k => `<li><div class="who"><b>${esc(fullName(k))}</b> <span>נמחק על ידי ${esc(k.deletedBy || '')}</span></div>
       <button class="btn ghost" data-act="restore" data-id="${k.id}">שחזור</button><button class="link danger" data-act="harddel" data-id="${k.id}">מחיקה לצמיתות</button></li>`).join('')}</ul>`
       : `<div class="empty"><b>הסל ריק</b><span>כרטיס שנמחק מופיע כאן ואפשר לשחזר אותו.</span></div>`;
-  }
+  } else if (t === 'fields') FU.paint();
   wireTextFields(body);
+}
+
+// ---------------- change log, undo, removal (admins) ----------------
+// Every change an admin makes to a card goes through adminSave(): the change and its history entry are written together (see api.saveKidLogged).
+// A parent's own edit is not logged: only an admin may write history, and the rules say so.
+async function adminSave(kidId, patch, action = 'edit', meta = null, opts = {}) {
+  const k = st.kids.find(x => x.id === kidId);
+  if (opts.restore) patch = { ...patch, noSelfClaim: false };
+  const d = H.diffPatch(k, patch);
+  if (!d.keys.length && !d.photo) { await api.saveKid(st.dirId, kidId, patch, st.user); return null; }
+  const entry = { action, kidName: fullName(k), before: d.before, after: d.after, ...(d.photo ? { photo: true } : {}), ...(meta ? { meta } : {}) };
+  const id = await api.saveKidLogged(st.dirId, kidId, patch, entry, st.user);
+  if (!opts.noUndo) {
+    const defs = st.fdoc.defs;
+    const what = action === 'edit' ? `${H.keyLabel(d.keys[0] || 'photo', defs).replace('photo', 'תמונה')}${d.keys.length > 1 ? ` ועוד ${d.keys.length - 1}` : ''}` : H.actionLabel(action);
+    st.undo.push({ id, kidId, entry: { ...entry, id }, label: `${fullName(k)}, ${what}` });
+    if (st.undo.length > 30) st.undo.shift();
+    if (st.view === 'table') render();
+  }
+  return id;
+}
+async function undoLast() {
+  const u = st.undo.pop(); if (!u) return;
+  const k = st.kids.find(x => x.id === u.kidId);
+  if (!k) { toast('הילד/ה כבר לא בכיתה'); return; }
+  if (!H.stillAsWritten(k, u.entry)) {
+    const ok = await askPanel({ title: 'הכרטיס השתנה מאז', lead: `אחרי השינוי הזה ${fullName(k)} שונה/תה שוב. הביטול יחזיר את הערכים הישנים ויכתוב מעל מה שהשתנה.`, confirm: 'לבטל בכל זאת', danger: true });
+    if (!ok) { st.undo.push(u); return; }
+  }
+  await adminSave(u.kidId, H.patchFrom(k, u.entry.before), 'undo', u.id ? { of: u.id } : null, { noUndo: true, restore: u.entry.before.deleted === false });
+  toast('השינוי בוטל ✓'); if (st.view === 'table') render();
+}
+
+// Who loses access if this card leaves the class: parents tied only to it do, parents tied to another child stay.
+function parentImpact(k) {
+  return (k.parentEmails || []).map(e => {
+    const m = st.members.find(x => x.email === e);
+    const others = m ? (m.kids || []).filter(i => i !== k.id).map(i => st.kids.find(x => x.id === i)).filter(x => x && !x.deleted).map(fullName) : [];
+    return { email: e, who: m?.name ? `${m.name} (${e})` : e, member: !!m, others };
+  });
+}
+async function removeKid(k) {
+  if (!k) return false;
+  const imp = parentImpact(k), photos = [k.photo, k.babyPhoto, k.grade1Photo].filter(Boolean).length;
+  const filled = ['birth', 'address', 'kidPhone', 'bookName', 'gender'].filter(x => k[x]).length + (k.parents || []).filter(p => p.name || p.phone).length + Object.keys(k.x || {}).length;
+  const ok = await askPanel({
+    title: `הסרת ${fullName(k)} מהכיתה`, lead: 'הכרטיס לא נמחק. הוא עובר לסל המחזור, ואפשר להחזיר אותו.', confirm: 'העברה לסל המחזור', danger: true,
+    sections: [
+      { h: 'מה קורה לכרטיס', items: [
+        { t: 'הכרטיס נעלם מהרשימה, מהטבלה ומהחיפוש', tone: 'warn' },
+        { t: `נשמרים בסל: ${filled} פרטים${photos ? ` ו-${photos} תמונות` : ''}`, tone: 'ok' },
+        { t: 'ההסרה נרשמת בהיסטוריה, ואפשר לבטל אותה מיד', tone: 'ok' }] },
+      { h: 'ההורים המקושרים', items: imp.length ? imp.map(p => !p.member ? { t: p.who, d: 'עוד לא הצטרף/ה לדף. אין מה לאבד.', tone: 'ok' }
+        : p.others.length ? { t: p.who, d: `נשאר/ת בדף, כי מקושר/ת גם ל${p.others.join(', ')}.`, tone: 'ok' }
+          : { t: p.who, d: 'מקושר/ת רק לילד/ה הזה. תאבד/יאבד גישה לדף עד לשחזור.', tone: 'warn' }) : [{ t: 'אין הורים מקושרים לכרטיס הזה' }] }],
+  });
+  if (!ok) return false;
+  await adminSave(k.id, { deleted: true, deletedAt: new Date().toISOString(), deletedBy: st.user.email, parentEmails: [], deletedParents: k.parentEmails || [] }, 'delete');
+  for (const p of imp) if (p.member) await api.linkParent(st.dirId, p.email, [k.id], false);
+  toast(`${fullName(k)} הוסר/ה מהכיתה. הכרטיס בסל המחזור`);
+  return true;
+}
+async function restoreKid(k) {
+  if (!k) return;
+  const back = k.deletedParents || [];
+  const ok = await askPanel({ title: `שחזור ${fullName(k)} לכיתה`, confirm: 'שחזור', sections: [
+    { h: 'מה קורה', items: [{ t: 'הכרטיס חוזר לרשימה עם כל הפרטים', tone: 'ok' }, { t: 'השחזור נרשם בהיסטוריה, ואפשר לבטל אותו', tone: 'ok' }] },
+    { h: 'ההורים', items: back.length ? back.map(e => ({ t: e, d: 'יחזור/תחזור להיות מקושר/ת, והגישה לדף חוזרת.', tone: 'ok' })) : [{ t: 'לא היו הורים מקושרים. אפשר לקשר מחדש בלשונית ״משתמשים״.' }] }] });
+  if (!ok) return;
+  await adminSave(k.id, { deleted: false, parentEmails: back, deletedParents: null }, 'restore', null, { restore: true });
+  toast('שוחזר. ההורים יכולים להתחבר שוב');
+}
+const historyCount = id => new Promise(res => { let un; un = api.watchHistory(st.dirId, id, e => { res(e.length); setTimeout(() => un && un(), 0); }); });
+async function purgeKid(k) {
+  if (!k) return false;
+  const n = await historyCount(k.id).catch(() => 0);
+  const ok = await askPanel({
+    title: `מחיקה לצמיתות של ${fullName(k)}`, lead: 'אי אפשר לשחזר אחרי זה. לא מהסל, לא מההיסטוריה ולא מהביטול.', confirm: 'מחיקה לצמיתות', danger: true, typeName: fullName(k),
+    sections: [{ h: 'מה נמחק', items: [
+      { t: 'הכרטיס וכל הפרטים שבו', tone: 'warn' },
+      { t: 'כל התמונות שלו: התמונה הראשית, תמונת התינוק, כיתה א׳, וגם המקור בגודל מלא', tone: 'warn' },
+      { t: n ? `כל ההיסטוריה של הילד/ה (${n} שינויים)` : 'ההיסטוריה של הילד/ה, אם יש', tone: 'warn' }] },
+      { h: 'מה נשאר', items: [{ t: 'תמונות בגלריה שהילד/ה מתויג/ת בהן. התיוג מפסיק להצביע על כרטיס.', tone: 'ok' }] }],
+  });
+  if (!ok) return false;
+  st.undo = st.undo.filter(u => u.kidId !== k.id);   // nothing left to undo for a child who is gone
+  await api.hardDeleteKid(st.dirId, k.id);
+  toast('נמחק לצמיתות');
+  return true;
 }
 
 // ---------------- events ----------------
@@ -1109,21 +1220,16 @@ const onAction = guard(async el => {
   }
   else if (a === 'softdel') {
     const k = st.kids.find(x => x.id === id);
-    const mine = (k.parentEmails || []);
-    if (isAdmin()) {
-      // A child who left the class: the card goes to the trash (kept, so it can come back), and the parents tied only to it lose access to the class.
-      if (!confirm(`להסיר את ${fullName(k)} מהכיתה?\n${mine.length ? `ההורים המקושרים לכרטיס (${mine.length}) יאבדו גישה לדף, אלא אם הם מקושרים גם לילד/ה אחר/ת.\n` : ''}הכרטיס נשמר בסל המחזור ואפשר לשחזר אותו.`)) return;
-      for (const e of mine) if (st.members.some(m => m.email === e)) await api.linkParent(st.dirId, e, [id], false);
-      await api.saveKid(st.dirId, id, { deleted: true, deletedAt: new Date().toISOString(), deletedBy: st.user.email, parentEmails: [] }, st.user);
-      el.closest('dialog').close(); toast('הילד/ה הוסר/ה מהכיתה. הכרטיס בסל המחזור'); return;
-    }
-    if (!confirm(`למחוק את הכרטיס של ${fullName(k)}? מנהלי הדף יוכלו לשחזר אותו.`)) return;
+    if (isAdmin()) { if (await removeKid(k)) el.closest('dialog')?.close(); return; }
+    const ok = await askPanel({ title: `מחיקת הכרטיס של ${fullName(k)}`, lead: 'הכרטיס עובר לסל המחזור. מנהלי הדף יכולים לשחזר אותו.', confirm: 'מחיקת הכרטיס', danger: true,
+      sections: [{ h: 'מה קורה', items: [{ t: 'הכרטיס נעלם מהרשימה', tone: 'warn' }, { t: 'הפרטים והתמונות נשמרים בסל', tone: 'ok' }, { t: 'רק מנהלת יכולה להחזיר אותו', tone: 'warn' }] }] });
+    if (!ok) return;
     await api.saveKid(st.dirId, id, { deleted: true, deletedAt: new Date().toISOString(), deletedBy: st.user.email }, st.user);
     el.closest('dialog').close(); toast('הכרטיס הועבר לסל המחזור');
-  } else if (a === 'restore') { await api.saveKid(st.dirId, id, { deleted: false, noSelfClaim: false }, st.user); fillAdmin(); toast('שוחזר. ההורים יכולים להתחבר שוב'); }
-  else if (a === 'harddel') {
-    if (!confirm('מחיקה לצמיתות, בלי אפשרות לשחזר. להמשיך?')) return;
-    await api.hardDeleteKid(st.dirId, id); fillAdmin();
+  } else if (a === 'restore') { await restoreKid(st.kids.find(x => x.id === id)); fillAdmin(); }
+  else if (a === 'harddel') { if (await purgeKid(st.kids.find(x => x.id === id))) fillAdmin(); }
+  else if (a === 'table') {
+    T.open();
   } else if (a === 'reject') {
     const r = st.requests.find(x => x.id === id);
     if (!confirm(`לדחות את הבקשה של ${r.name || r.email}?`)) return;
@@ -1157,6 +1263,10 @@ const onAction = guard(async el => {
   }
 });
 G.init({ st, api, esc, toast, openDialog, fullName, byName, sanitizeText, toOriginal, rerender: () => render() });
+T.init({ st, api, toast, guard, ask: askPanel, fullName, byName, fmtBirth, fmtPhone, phoneOk, GENDERS, sanitizeText, rerender: () => render(),
+  openKid: k => kidDialog(k), addKid: () => kidDialog(null), openTrash: () => adminDialog('trash'),
+  save: (...a) => adminSave(...a), undo: () => guard(undoLast)(), remove: k => guard(() => removeKid(k))() });
+FU.init({ st, api, toast, guard, ask: askPanel, rerender: () => render() });
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]');
   if (el && el.tagName !== 'INPUT' && el.tagName !== 'SELECT') onAction(el);
@@ -1242,6 +1352,18 @@ document.addEventListener('submit', e => {
       for (const n of ['birth', 'address', 'kidPhone', 'bookName', 'gender']) if (f.elements[n]) data[n] = v(n);
       if (f.elements.bookName && !data.bookName) data.bookName = `${data.first} ${data.last}`.trim();
       if (sepMode) data.address = '';   // the shared address is replaced by the one on each parent
+      // Custom fields: checked and normalised by fields.js. Fields this person may not edit keep their stored answers.
+      const cdefs = f.dataset.mode === 'request' || !advOn() ? [] : F.activeDefs(st.fdoc).filter(d => isAdmin() || d.parentEdit);
+      if (cdefs.length) {
+        const r = F.readForm(cdefs, f, { region: st.fdoc.region, sanitize: sanitizeText });
+        F.showErrors(f, r.errors);
+        if (Object.keys(r.errors).length) { toast('יש שדה שצריך לתקן'); return; }
+        const old = (f.dataset.id && st.kids.find(x => x.id === f.dataset.id)?.x) || {};
+        const x = { ...old };
+        for (const d of cdefs) delete x[d.id];
+        Object.assign(x, r.values);
+        if (Object.keys(x).length || Object.keys(old).length) data.x = x;
+      }
       if (isAdmin() && f.dataset.mode !== 'request') data.parentEmails = [...new Set(rowsData.map(p => p.email).filter(Boolean))];
       if (f.dataset.mode === 'request' && f.dataset.direct === '1') {
         // Allowed by the admin: the card is created at once and I am its parent (one batch, checked by the rules).
@@ -1268,7 +1390,7 @@ document.addEventListener('submit', e => {
       if (kidId && isParentOf(st.kids.find(x => x.id === kidId) || {})) Object.assign(data, verifyPatch());
       if (!kidId && !isAdmin()) Object.assign(data, verifyPatch());
       if (kidId) {
-        await api.saveKid(st.dirId, kidId, data, st.user);
+        if (isAdmin()) await adminSave(kidId, data, 'edit'); else await api.saveKid(st.dirId, kidId, data, st.user);
         // An email taken off the card must also leave that member's own list, or they would keep reading the class.
         if (data.parentEmails) {
           const before = st.kids.find(x => x.id === kidId)?.parentEmails || [];
@@ -1327,7 +1449,7 @@ document.addEventListener('submit', e => {
       const joinMode = f.addParents.checked && newKidMode === 'self' ? 'open' : 'roster';
       await api.updateDir(st.dirId, {
         title: v('title'), year: v('year'), school: v('school'), city: v('city'), color: f.color.value, doodles: f.doodles.checked,
-        settings: { joinMode: joinMode, claimMode: f.claimMode.value, newKidMode: newKidMode, addParents: f.addParents.checked, addStudents: f.addStudents.checked, galleryOn: f.galleryOn.checked, kidsEdit: f.kidsEdit.value === 'yes', fields: fl },
+        settings: { joinMode: joinMode, claimMode: f.claimMode.value, newKidMode: newKidMode, addParents: f.addParents.checked, addStudents: f.addStudents.checked, galleryOn: f.galleryOn.checked, advOn: f.advOn.checked, kidsEdit: f.kidsEdit.value === 'yes', fields: fl },
       });
       toast('ההגדרות נשמרו ✓');
     }

@@ -47,6 +47,20 @@ templates/      page / og image / icon templates used by build.py
 firestore.rules security rules (paste into Firebase console → Firestore → Rules); not in the repo
 ```
 
+## Custom fields, students table, change history (`app/fields.js`, `fields-ui.js`, `phone.js`, `table.js`, `history.js`, `panel.js`, `table.css`)
+
+Off until an admin ticks "הפעלת שדות מותאמים וטבלת תלמידים" (`settings.advOn`), and only after the matching rules are published.
+
+- **Field definitions** live in `dirs/{d}/public/fields` = `{ defs, region, parentIds }`: labels and settings only, never a child's data. Edited in the admin tab "שדות מותאמים" (`fields-ui.js`).
+- **Answers** live in one map on the card, `kid.x = { <fieldId>: value }`, so a new field never needs a rules change. Phones are stored as E.164 and shown locally; dates as `YYYY-MM-DD` (or `MM-DD` for day-and-month only).
+- **Types** (`fields.js`): text, long text, number, phone, email, date, choice from a list (one or several, optional "other"), yes/no, link (http/https only). Each type validates what it accepts, and any type except yes/no and choice can hold up to 5 values.
+- **Who edits:** a field marked "parents may fill" is in `parentIds`; the rules let a parent change only those keys of `x` (`xEditOk`). Every field is visible to everyone who can see the card; there is no admin-only-visible field (a card is readable by all linked members).
+- **Students table** (`table.js`): admins only. Edit in place (Enter saves, Esc cancels), sort, search, choose columns. Fields that do not fit in a cell open a small dialog; the name, parents and linked accounts open the full card form.
+- **History** `dirs/{d}/history/{id}`: written in one batch with every change an *admin* makes (card form, table, undo, restore). Holds only the fields that changed (`before`/`after`, custom fields as `x:<id>`), never photos. Admins only, read and write; entries are never edited. Parents' own edits are not logged (they cannot write history). Until the history rules are published `saveKidLogged` falls back to a plain save, so editing never breaks.
+- **Undo** (button and Ctrl+Z in the table) is a per-session stack; "restore to the values before" in a card's history is permanent. Undo and restore are themselves logged.
+- **Removing a child** goes through a designed panel (`panel.js`), not `confirm()`: it says what moves to the trash, what stays, and which parents lose access (those tied only to this child). The linked parents are kept on the card as `deletedParents` and come back on restore. Permanent deletion needs the child's name typed, and also deletes that child's history.
+- Not covered: creating a card is not logged; other `confirm()` calls (removing a member, rejecting a request) are still the browser's.
+
 ## Photo gallery (`app/gallery.js`, `app/gallery.css`)
 
 Off until an admin ticks "הפעלת הגלריה" in settings (`settings.galleryOn`), and only after the gallery rules are published.

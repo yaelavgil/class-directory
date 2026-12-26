@@ -7,7 +7,7 @@ import {
 } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import {
   getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, collection, collectionGroup, query, where,
-  onSnapshot, writeBatch, serverTimestamp, arrayUnion, arrayRemove, getDocs,
+  onSnapshot, writeBatch, serverTimestamp, arrayUnion, arrayRemove, getDocs, orderBy, limit,
 } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 import { FIREBASE_CONFIG } from './config.js';
 import { PHOTO_SLOTS, slotField } from './slots.js';
@@ -248,13 +248,47 @@ export const api = {
       await b.commit();
     }
   },
-  hardDeleteKid(id, kidId) {
+  async hardDeleteKid(id, kidId) {
     const b = writeBatch(db);
     b.delete(doc(db, 'dirs', id, 'kids', kidId));
     b.delete(doc(db, 'dirs', id, 'photos', kidId));
     // Deleting a document leaves its subcollections behind, so the extra photo slots go explicitly.
     for (const s of PHOTO_SLOTS) b.delete(doc(db, 'dirs', id, 'kids', kidId, 'assets', s.slot));
-    return b.commit();
+    await b.commit();
+    // A permanent deletion is a real one: the change history of this child goes too.
+    const hs = await getDocs(query(collection(db, 'dirs', id, 'history'), where('kid', '==', kidId)));
+    for (let i = 0; i < hs.docs.length; i += 400) {
+      const hb = writeBatch(db);
+      hs.docs.slice(i, i + 400).forEach(d => hb.delete(d.ref));
+      await hb.commit();
+    }
+  },
+
+  // ---------- custom fields + change history (admin) ----------
+  // dirs/{d}/public/fields = { defs, region, parentIds }: only labels and settings, never a child's data.
+  watchFieldDefs(id, cb) { return watch(doc(db, 'dirs', id, 'public', 'fields'), cb, s => s && s.exists() ? s.data() : null); },
+  saveFieldDefs(id, data, me) { return setDoc(doc(db, 'dirs', id, 'public', 'fields'), { ...data, updatedAt: serverTimestamp(), updatedBy: me.email }); },
+  // history/{id}: one entry per admin change, readable and writable by admins only. before/after hold only the fields that changed
+  // (never the photos, which are too big to copy). Entries are never edited.
+  watchHistory(id, kidId, cb) {
+    const c = collection(db, 'dirs', id, 'history');
+    return watch(kidId ? query(c, where('kid', '==', kidId)) : query(c, orderBy('ms', 'desc'), limit(300)), cb, s => s ? snapList(s).sort((a, b) => b.ms - a.ms) : []);
+  },
+  // The card change and its history entry are written in one batch, so one never exists without the other.
+  // Until the history rules are published the batch is refused as a whole; then the card is saved without an entry, so editing never breaks.
+  async saveKidLogged(id, kidId, patch, entry, me) {
+    const ref = doc(db, 'dirs', id, 'kids', kidId), upd = { ...patch, updatedAt: serverTimestamp(), updatedBy: me.email };
+    if (!this.historyDenied) {
+      const b = writeBatch(db), h = doc(collection(db, 'dirs', id, 'history'));
+      b.update(ref, upd);
+      b.set(h, { kid: kidId, ...entry, by: me.email, ms: Date.now(), at: serverTimestamp() });
+      try { await b.commit(); return h.id; } catch (err) {
+        if (err.code !== 'permission-denied') throw err;
+        this.historyDenied = true; console.warn('history rules are not published yet: saving without a history entry');
+      }
+    }
+    await updateDoc(ref, upd);
+    return null;
   },
 
   // Card image lives on the kid doc; the larger original + framing sit in photos/{kidId} so the list stays light.

@@ -22,7 +22,7 @@ export const PERSONAS = [
 ];
 for (const p of PERSONAS) if (p.user && p.user.verified === undefined) p.user.verified = true;
 
-const S = { user: null, dirs: {}, members: {}, kids: {}, requests: {}, lookup: {}, photos: {}, assets: {}, blocked: {}, albums: {}, gallery: {}, galleryFull: {} };
+const S = { user: null, dirs: {}, members: {}, kids: {}, requests: {}, lookup: {}, photos: {}, assets: {}, blocked: {}, albums: {}, gallery: {}, galleryFull: {}, fieldDefs: {}, history: {} };
 
 // id: the directory the page asks for, so ?demo works on a class page and not only at the root.
 export async function seedMock(id = 'd3-2026') {
@@ -208,7 +208,21 @@ export const api = {
   async hardDeleteKid(id, kidId) {
     delete S.kids[id][kidId]; delete S.photos[id + kidId];
     for (const s of PHOTO_SLOTS) delete S.assets[id + kidId + s.slot];
+    for (const [k, h] of Object.entries(S.history[id] || {})) if (h.kid === kidId) delete S.history[id][k];
     fire();
+  },
+
+  // ---------- custom fields + change history (in memory) ----------
+  watchFieldDefs(id, cb) { return sub(() => cb(S.fieldDefs[id] ? clone(S.fieldDefs[id]) : null)); },
+  async saveFieldDefs(id, data) { S.fieldDefs[id] = clone(data); fire(); },
+  watchHistory(id, kidId, cb) {
+    return sub(() => cb(Object.entries(S.history[id] || {}).filter(([, h]) => !kidId || h.kid === kidId).map(([k, h]) => ({ id: k, ...clone(h) })).sort((a, b) => b.ms - a.ms).slice(0, kidId ? 1e3 : 300)));
+  },
+  async saveKidLogged(id, kidId, patch, entry, u) {
+    Object.assign(S.kids[id][kidId], clone(patch), { updatedBy: u.email });
+    const h = 'h' + (++seq);
+    (S.history[id] ||= {})[h] = { kid: kidId, ...clone(entry), by: u.email, ms: Date.now() + seq };
+    fire(); return h;
   },
   async getPhoto(id, kidId) { return S.photos[id + kidId] ? clone(S.photos[id + kidId]) : null; },
   async savePhoto(id, kidId, res) {

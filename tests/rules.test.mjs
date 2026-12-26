@@ -202,6 +202,43 @@ await t('a child account can link itself to a card (role viewer)', () => {
   return assertSucceeds(b.commit());
 });
 
+// ---- custom fields + history (rules added 26.12.2026; NOT yet run, no emulator on the machine) ----
+const setFields = parentIds => env.withSecurityRulesDisabled(ctx => setDoc(doc(ctx.firestore(), ...path('public', 'fields')), { defs: [], region: 'IL', parentIds }));
+await t('parent may fill a custom field that is on the parent list', async () => { await setFields(['ca']); await assertSucceeds(updateDoc(doc(who('p1@x.com'), ...path('kids', 'k1')), { x: { ca: 'v' } })); });
+await t('parent may not touch a custom field that is admin-only', async () => { await setFields(['ca']); await assertFails(updateDoc(doc(who('p1@x.com'), ...path('kids', 'k1')), { x: { cb: 'v' } })); });
+await t('parent keeps an admin-only answer when saving the rest', async () => {
+  await env.withSecurityRulesDisabled(ctx => updateDoc(doc(ctx.firestore(), ...path('kids', 'k1')), { x: { cb: 'secret' } }));
+  await setFields(['ca']);
+  await assertSucceeds(updateDoc(doc(who('p1@x.com'), ...path('kids', 'k1')), { x: { cb: 'secret', ca: 'v' } }));
+});
+await t('parent may not change an existing admin-only answer', async () => {
+  await env.withSecurityRulesDisabled(ctx => updateDoc(doc(ctx.firestore(), ...path('kids', 'k1')), { x: { cb: 'secret' } }));
+  await setFields(['ca']);
+  await assertFails(updateDoc(doc(who('p1@x.com'), ...path('kids', 'k1')), { x: { cb: 'changed' } }));
+});
+await t('with no field list at all a parent cannot write x', () => assertFails(updateDoc(doc(who('p1@x.com'), ...path('kids', 'k1')), { x: { ca: 'v' } })));
+await t('admin writes any custom field', () => assertSucceeds(updateDoc(doc(who('admin@x.com'), ...path('kids', 'k1')), { x: { cz: 1 } })));
+await t('x too large (31 keys) is refused for a parent', async () => {
+  const ids = Array.from({ length: 31 }, (_, i) => 'c' + i); await setFields(ids);
+  await assertFails(updateDoc(doc(who('p1@x.com'), ...path('kids', 'k1')), { x: Object.fromEntries(ids.map(i => [i, 1])) }));
+});
+const entry = { kid: 'k1', kidName: 'א ב', action: 'edit', before: { first: 'א' }, after: { first: 'ב' }, by: 'admin@x.com', ms: 1 };
+await t('admin writes a history entry', () => assertSucceeds(setDoc(doc(who('admin@x.com'), ...path('history', 'h1')), entry)));
+await t('history entry must carry the admin\'s own email', () => assertFails(setDoc(doc(who('admin@x.com'), ...path('history', 'h1')), { ...entry, by: 'other@x.com' })));
+await t('history entry with an unknown key is refused', () => assertFails(setDoc(doc(who('admin@x.com'), ...path('history', 'h1')), { ...entry, extra: 1 })));
+await t('a history entry cannot be edited', async () => { await setDoc(doc(who('admin@x.com'), ...path('history', 'h1')), entry); await assertFails(updateDoc(doc(who('admin@x.com'), ...path('history', 'h1')), { after: {} })); });
+await t('a parent cannot write history', () => assertFails(setDoc(doc(who('p1@x.com'), ...path('history', 'h1')), { ...entry, by: 'p1@x.com' })));
+await t('a parent cannot read history', async () => { await setDoc(doc(who('admin@x.com'), ...path('history', 'h1')), entry); await assertFails(getDoc(doc(who('p1@x.com'), ...path('history', 'h1')))); });
+await t('a parent cannot list history', () => assertFails(getDocs(collection(who('p1@x.com'), ...path('history')))));
+await t('admin lists and deletes history', async () => { const db = who('admin@x.com'); await setDoc(doc(db, ...path('history', 'h1')), entry); await assertSucceeds(getDocs(collection(db, ...path('history')))); await assertSucceeds(deleteDoc(doc(db, ...path('history', 'h1')))); });
+await t('only linked members read the field list; only admin writes it', async () => {
+  await setFields([]);
+  await assertSucceeds(getDoc(doc(who('p1@x.com'), ...path('public', 'fields'))));
+  await assertFails(getDoc(doc(who('stranger@x.com'), ...path('public', 'fields'))));
+  await assertFails(setDoc(doc(who('p1@x.com'), ...path('public', 'fields')), { defs: [], parentIds: ['ca'] }));
+  await assertSucceeds(setDoc(doc(who('admin@x.com'), ...path('public', 'fields')), { defs: [], parentIds: ['ca'] }));
+});
+
 console.log(`\n${n} passed, ${bad} failed`);
 await env.cleanup();
 process.exit(bad ? 1 : 0);
