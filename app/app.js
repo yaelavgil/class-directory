@@ -427,7 +427,7 @@ function claimView() {
       <div class="kidopts" id="claimres" aria-live="polite"></div>
       ${st.user.name ? '' : `<label>השם שלכם<input name="yourname" required value="${esc(c.yourname)}" autocomplete="name" placeholder="כדי שנדע מי אתם"></label>`}
       ${st.member ? '' : `<fieldset class="seg">
-        <label><input type="radio" name="role" value="parent" ${c.role === 'parent' ? 'checked' : ''}> אני הורה</label>
+        <label><input type="radio" name="role" value="parent" ${c.role === 'parent' ? 'checked' : ''}> אני הורה או אפוטרופוס/ית</label>
         <label><input type="radio" name="role" value="viewer" ${c.role === 'viewer' ? 'checked' : ''}> אני ילד/ה בכיתה</label>
       </fieldset>`}
       <button class="btn">המשך</button>
