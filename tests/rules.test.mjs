@@ -3,11 +3,12 @@
 //   npm i --no-save firebase-tools @firebase/rules-unit-testing firebase
 //   npx firebase emulators:exec --only firestore --project demo-cd "node tests/rules.test.mjs"
 //
-// Fictional data only. Written 24.12.2026 alongside the rules; NOT yet run (no Node on the machine that wrote them),
-// so the first run may need small fixes to the harness — the scenarios are the point.
+// Fictional data only. Written 24.12.2026 alongside the rules. First run 28.12.2026 (Temurin JDK 25 + firebase-tools in a scratch folder):
+// 79 of 79 pass against the rules with custom fields + history; the 6 custom-field/history cases fail against the older rules, as they should.
+// firebase-tools needs a JDK 25 or newer.
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
 import { readFileSync } from 'node:fs';
-import { doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, collection, writeBatch, arrayUnion } from 'firebase/firestore';
+import { doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, collection, writeBatch, arrayUnion, query, where, serverTimestamp } from 'firebase/firestore';
 
 const D = 'c1';
 const env = await initializeTestEnvironment({ projectId: 'demo-cd', firestore: { rules: readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8') } });
@@ -194,7 +195,11 @@ await t('a child account (viewer) cannot edit the card while kidsEdit is off', a
   await env.withSecurityRulesDisabled(async c => { await setDoc(doc(c.firestore(), ...path('members', 'kid@x.com')), { email: 'kid@x.com', role: 'viewer', kids: ['k4'] }); await setDoc(doc(c.firestore(), ...path('kids', 'k4')), { first: 'ט', last: 'י', parentEmails: ['kid@x.com'], deleted: false }); });
   await assertFails(updateDoc(doc(who('kid@x.com'), ...path('kids', 'k4')), { address: 'x' }));
 });
-await t('...and can when kidsEdit is on', async () => { await setSettings({ kidsEdit: true }); await assertSucceeds(updateDoc(doc(who('kid@x.com'), ...path('kids', 'k4')), { address: 'x' })); await setSettings({}); });
+await t('...and can when kidsEdit is on', async () => {
+  // every test starts from a fresh seed, so the child account and card are created here (the previous test's setup is gone)
+  await env.withSecurityRulesDisabled(async c => { await setDoc(doc(c.firestore(), ...path('members', 'kid@x.com')), { email: 'kid@x.com', role: 'viewer', kids: ['k4'] }); await setDoc(doc(c.firestore(), ...path('kids', 'k4')), { first: 'ט', last: 'י', parentEmails: ['kid@x.com'], deleted: false }); });
+  await setSettings({ kidsEdit: true }); await assertSucceeds(updateDoc(doc(who('kid@x.com'), ...path('kids', 'k4')), { address: 'x' })); await setSettings({});
+});
 await t('a child account can link itself to a card (role viewer)', () => {
   const db = who('kid2@x.com'), b = writeBatch(db);
   b.update(doc(db, ...path('kids', 'k2')), { parentEmails: arrayUnion('kid2@x.com') });
@@ -238,6 +243,43 @@ await t('only linked members read the field list; only admin writes it', async (
   await assertFails(setDoc(doc(who('p1@x.com'), ...path('public', 'fields')), { defs: [], parentIds: ['ca'] }));
   await assertSucceeds(setDoc(doc(who('admin@x.com'), ...path('public', 'fields')), { defs: [], parentIds: ['ca'] }));
 });
+
+// ---- photo gallery (rules added 25.12.2026; first run 28.12.2026) ----
+const galOn = () => setSettings({ galleryOn: true });
+const seedGal = () => env.withSecurityRulesDisabled(async c => {
+  const db = c.firestore();
+  await setDoc(doc(db, ...path('albums', 'a1')), { title: 'טיול', hidden: false });
+  await setDoc(doc(db, ...path('albums', 'a2')), { title: 'מוסתר', hidden: true });
+  await setDoc(doc(db, ...path('gallery', 'p1')), { album: 'a1', thumb: 't', hidden: false, by: 'p1@x.com', kids: [], tags: [] });
+  await setDoc(doc(db, ...path('gallery', 'p2')), { album: 'a1', thumb: 't', hidden: true, by: 'admin@x.com', kids: [], tags: [] });
+  await setDoc(doc(db, ...path('gallery', 'p3')), { album: 'a1', thumb: 't', hidden: false, by: 'other@x.com', kids: [], tags: [] });
+  for (const id of ['p1', 'p2', 'p3']) await setDoc(doc(db, ...path('galleryFull', id)), { data: 'x', by: 'p1@x.com' });
+  await setDoc(doc(db, ...path('members', 'other@x.com')), { email: 'other@x.com', role: 'parent', kids: ['k2'] });
+  await setDoc(doc(db, ...path('members', 'kidv@x.com')), { email: 'kidv@x.com', role: 'viewer', kids: ['k2'] });
+});
+const meta = (extra = {}) => ({ album: 'a1', thumb: 't', caption: '', date: '', tags: [], kids: [], order: 1, hidden: false, by: 'p1@x.com', at: serverTimestamp(), ...extra });
+const upload = (email, m = meta(), full = { data: 'x', by: email, at: serverTimestamp() }) => { const db = who(email), b = writeBatch(db); b.set(doc(db, ...path('gallery', 'new1')), m); b.set(doc(db, ...path('galleryFull', 'new1')), full); return b.commit(); };
+await t('gallery off: a parent reads no album and no photo', async () => { await seedGal(); await assertFails(getDoc(doc(who('p1@x.com'), ...path('gallery', 'p1')))); await assertFails(getDoc(doc(who('p1@x.com'), ...path('albums', 'a1')))); });
+await t('gallery off: a parent cannot upload', async () => { await seedGal(); await assertFails(upload('p1@x.com')); });
+await t('gallery on: a linked parent reads a visible photo and album', async () => { await seedGal(); await galOn(); await assertSucceeds(getDoc(doc(who('p1@x.com'), ...path('gallery', 'p1')))); await assertSucceeds(getDoc(doc(who('p1@x.com'), ...path('albums', 'a1')))); });
+await t('gallery on: a hidden photo and a hidden album are not readable by a parent', async () => { await seedGal(); await galOn(); await assertFails(getDoc(doc(who('p1@x.com'), ...path('gallery', 'p2')))); await assertFails(getDoc(doc(who('p1@x.com'), ...path('albums', 'a2')))); });
+await t('gallery on: a parent can list only with hidden == false', async () => { await seedGal(); await galOn(); const db = who('p1@x.com'); await assertSucceeds(getDocs(query(collection(db, ...path('gallery')), where('hidden', '==', false)))); await assertFails(getDocs(collection(db, ...path('gallery')))); });
+await t('gallery on: admin reads hidden photos and albums', async () => { await seedGal(); await galOn(); await assertSucceeds(getDoc(doc(who('admin@x.com'), ...path('gallery', 'p2')))); await assertSucceeds(getDocs(collection(who('admin@x.com'), ...path('albums')))); });
+await t('gallery on: a student (viewer) reads the photos but cannot upload', async () => { await seedGal(); await galOn(); await assertSucceeds(getDoc(doc(who('kidv@x.com'), ...path('gallery', 'p1')))); await assertFails(upload('kidv@x.com', meta({ by: 'kidv@x.com' }))); });
+await t('gallery on: an unlinked member reads nothing', async () => { await seedGal(); await galOn(); await assertFails(getDoc(doc(who('viewer@x.com'), ...path('gallery', 'p1')))); });
+await t('gallery on: a parent uploads a photo (card + full picture in one batch)', async () => { await seedGal(); await galOn(); await assertSucceeds(upload('p1@x.com')); });
+await t('upload as someone else is refused', async () => { await seedGal(); await galOn(); await assertFails(upload('p1@x.com', meta({ by: 'other@x.com' }))); });
+await t('upload already hidden is refused', async () => { await seedGal(); await galOn(); await assertFails(upload('p1@x.com', meta({ hidden: true }))); });
+await t('upload with an unknown key is refused', async () => { await seedGal(); await galOn(); await assertFails(upload('p1@x.com', meta({ extra: 1 }))); });
+await t('upload with an oversized thumbnail is refused', async () => { await seedGal(); await galOn(); await assertFails(upload('p1@x.com', meta({ thumb: 'x'.repeat(100001) }))); });
+await t('upload with an oversized full picture is refused', async () => { await seedGal(); await galOn(); await assertFails(upload('p1@x.com', meta(), { data: 'x'.repeat(700001), by: 'p1@x.com', at: serverTimestamp() })); });
+await t('a parent edits the caption of their own photo', async () => { await seedGal(); await galOn(); await assertSucceeds(updateDoc(doc(who('p1@x.com'), ...path('gallery', 'p1')), { caption: 'שלום', updatedBy: 'p1@x.com' })); });
+await t('a parent cannot edit someone else\'s photo', async () => { await seedGal(); await galOn(); await assertFails(updateDoc(doc(who('p1@x.com'), ...path('gallery', 'p3')), { caption: 'x', updatedBy: 'p1@x.com' })); });
+await t('a parent cannot hide their own photo or change its owner', async () => { await seedGal(); await galOn(); const r = doc(who('p1@x.com'), ...path('gallery', 'p1')); await assertFails(updateDoc(r, { hidden: true })); await assertFails(updateDoc(r, { by: 'other@x.com' })); });
+await t('a parent deletes their own photo, not someone else\'s', async () => { await seedGal(); await galOn(); await assertSucceeds(deleteDoc(doc(who('p1@x.com'), ...path('gallery', 'p1')))); await assertFails(deleteDoc(doc(who('p1@x.com'), ...path('gallery', 'p3')))); });
+await t('a parent cannot create or change albums', async () => { await seedGal(); await galOn(); await assertFails(setDoc(doc(who('p1@x.com'), ...path('albums', 'a9')), { title: 'x' })); await assertFails(updateDoc(doc(who('p1@x.com'), ...path('albums', 'a1')), { title: 'y' })); });
+await t('admin hides, reorders and deletes anything', async () => { await seedGal(); await galOn(); const db = who('admin@x.com'); await assertSucceeds(updateDoc(doc(db, ...path('gallery', 'p3')), { hidden: true, order: 5 })); await assertSucceeds(deleteDoc(doc(db, ...path('gallery', 'p3')))); await assertSucceeds(setDoc(doc(db, ...path('albums', 'a9')), { title: 'x' })); });
+await t('the full picture of a hidden photo is not readable by a parent', async () => { await seedGal(); await galOn(); await assertSucceeds(getDoc(doc(who('p1@x.com'), ...path('galleryFull', 'p1')))); await assertFails(getDoc(doc(who('p1@x.com'), ...path('galleryFull', 'p2')))); });
 
 console.log(`\n${n} passed, ${bad} failed`);
 await env.cleanup();
