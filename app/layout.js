@@ -23,6 +23,21 @@ export const FIELDS = {
 };
 export const FIELD_ORDER = Object.keys(FIELDS);
 export const PHONE_FIELDS = ['kidPhone', 'parent1', 'parent2', 'parent3'];
+
+// ---------------- custom fields (added by an admin in the settings: app/fields.js) ----------------
+// A custom field is a leaf with f:'x:<fieldId>'. The layout only ever stores that id (nothing personal): the definition and the answers come
+// from the app at render time (H.cx and the kid's x map). registerCustom() is called by the app with the active definitions, and puts them
+// into FIELDS / FIELD_ORDER so the editor lists them like any other field. A node whose definition is gone (archived, or the feature is off) draws nothing.
+export const isCustomId = f => typeof f === 'string' && /^x:c[a-z0-9]{2,8}$/.test(f);
+const ensureCustom = f => { if (isCustomId(f) && !FIELDS[f]) FIELDS[f] = { label: 'שדה שהוסר', set: null, custom: true, def: null }; };
+export function registerCustom(defs) {
+  const live = new Map((defs || []).map(d => ['x:' + d.id, d]));
+  for (const [f, e] of Object.entries(FIELDS)) if (e.custom && !live.has(f)) { e.def = null; e.label = 'שדה שהוסר'; }
+  for (const [f, d] of live) FIELDS[f] = { label: d.label, set: null, custom: true, def: d };
+  FIELD_ORDER.length = 0;
+  FIELD_ORDER.push(...Object.keys(FIELDS).filter(f => !FIELDS[f].custom || FIELDS[f].def));
+}
+export const isPhoneField = f => PHONE_FIELDS.includes(f) || FIELDS[f]?.def?.type === 'phone';
 export const ICON_EL = 'icon';   // free icon element: f:'icon', id:'i<number>'
 export const ICON_EL_MAX = 12;
 export const isIconEl = b => b.f === ICON_EL;
@@ -166,6 +181,10 @@ export const defaultLayout = () => ({ v: 2, icons: {}, deleted: [], card: { root
 export const newBlock = (f, view) => {
   const own = leavesOf(defaultRoot(view)).find(b => b.f === f);
   if (own) return own;
+  if (isCustomId(f)) {   // a custom field starts with its own name as the small title, so a bare "33" is never shown alone
+    const lab = FIELDS[f]?.def?.label;
+    return blk(f, { ...(view === 'card' ? { font: 'hand', fs: 20, bold: true } : { align: 'start' }), ...(lab ? { label: lab.slice(0, 30) } : {}) });
+  }
   return blk(f, view === 'card' ? { font: 'hand', fs: 20, bold: true } : { align: 'start' });
 };
 
@@ -211,8 +230,9 @@ function cleanNode(r, ctx, depth) {
     ctx.seen.add(id); ctx.count++;
     return { f: SPACE_EL, id, w: cleanSize(r.w, FILL), h: cleanSize(r.h, FILL) };
   }
-  const el = r.f === ICON_EL;
-  if (!el && !FIELDS[r.f]) return null;
+  const el = r.f === ICON_EL, custom = isCustomId(r.f);
+  if (!el && !custom && !FIELDS[r.f]) return null;
+  if (custom) ensureCustom(r.f);
   const id = el ? (typeof r.id === 'string' && /^i[0-9]{1,3}$/.test(r.id) ? r.id : null) : r.f;
   if (!id || ctx.seen.has(id) || (!el && ctx.deleted.has(r.f))) return null;
   const icons = ctx.icons;
@@ -234,7 +254,7 @@ function cleanNode(r, ctx, depth) {
   }
   if (el && !b.icon) return null;   // an icon element is nothing without its icon
   if (r.f === 'photo') b.mask = MASKS[r.mask] ? r.mask : 'soft';
-  if (r.nobtn === true && PHONE_FIELDS.includes(r.f)) b.nobtn = true;   // phone fields: hide the call / WhatsApp buttons, keep the number
+  if (r.nobtn === true && (PHONE_FIELDS.includes(r.f) || custom)) b.nobtn = true;   // phone fields: hide the call / WhatsApp buttons, keep the number
   ctx.seen.add(id); ctx.count++;
   return b;
 }
@@ -265,7 +285,8 @@ export function cleanLayout(raw) {
       if (/^[a-z0-9]{1,12}$/.test(id) && typeof url === 'string' && url.length <= ICON_MAX_CHARS && ICON_URL.test(url)) icons[id] = url;
     }
   }
-  const deleted = new Set(Array.isArray(raw.deleted) ? raw.deleted.filter(f => FIELDS[f]) : []);
+  const deleted = new Set(Array.isArray(raw.deleted) ? raw.deleted.filter(f => FIELDS[f] || isCustomId(f)) : []);
+  deleted.forEach(ensureCustom);
   const view = v => {
     const r = raw[v];
     const src = raw.v === 1 ? legacyRoot(r, v) : r?.root;
@@ -342,8 +363,32 @@ function fieldHtml(k, b, view, H, o) {
   const h = fieldHtml0(k, b, view, H, o);
   return b.nobtn ? noButtons(h) : h;
 }
+// What a custom field shows: its stored answer, or (in the editor, where the sample kid has none) a made-up one so it can be seen and styled.
+const SAMPLE_X = { text: 'טקסט לדוגמה', longtext: 'טקסט ארוך לדוגמה', number: 12, phone: '+972521234567', email: 'name@example.com', date: '2017-03-09', bool: true, link: 'https://example.com' };
+function customHtml(k, b, view, H, o) {
+  const d = FIELDS[b.f]?.def, cx = H.cx; if (!d || !cx) return '';
+  let v = k.x?.[d.id];
+  if (v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length)) {
+    if (!o.sample) return '';
+    v = d.type === 'select' ? [d.options?.[0] || 'אפשרות'] : d.type === 'date' && d.dayMonth ? '03-09' : SAMPLE_X[d.type] ?? 'דוגמה';
+  }
+  const { esc } = H, card = view === 'card';
+  return (Array.isArray(v) ? v : [v]).map(x => {
+    const t = esc(cx.show(d, x));
+    if (d.type === 'phone') {
+      const tel = esc(cx.tel(x)), wa = cx.wa(x);
+      if (card) return `<a class="lt cxv" dir="ltr" href="${tel}">${t}</a>`;
+      return `<div class="crow"><div class="cinfo"><a class="cnum" dir="ltr" href="${tel}">${t}</a></div>
+        <a class="cbtn call" href="${tel}">${H.I.call}<span>חיוג</span></a>${wa ? `<a class="cbtn wa" href="https://wa.me/${esc(wa)}" target="_blank" rel="noopener">${H.I.wa}<span>וואטסאפ</span></a>` : ''}</div>`;
+    }
+    if (d.type === 'email') return `<a class="lt cxv" dir="ltr" href="mailto:${esc(x)}">${t}</a>`;
+    if (d.type === 'link') return `<a class="lt cxv" dir="ltr" href="${esc(x)}" target="_blank" rel="noopener noreferrer">${t}</a>`;
+    return `<span class="lt">${t}</span>`;
+  }).join(card ? '<br>' : '');
+}
 function fieldHtml0(k, b, view, H, o) {
   const { esc } = H, card = view === 'card';
+  if (isCustomId(b.f)) return customHtml(k, b, view, H, o);
   const days = H.daysToBirthday(k.birth);
   switch (b.f) {
     case 'photo': {

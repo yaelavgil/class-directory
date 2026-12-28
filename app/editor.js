@@ -226,7 +226,7 @@ export function openEditor(cfg) {
           ${L.ICONS[ic.k] ? colorRow(ic) : ''}
           <button type="button" class="ly-btn quiet" data-ed="detach">הפרדת האייקון לאלמנט נפרד שמזיזים לבד</button>
           <p class="hint">אפשר להעלות תמונה קטנה משלכם (עד ${L.ICON_MAX_COUNT}). היא מוקטנת ל-64 פיקסלים.</p>` : '<p class="hint">האייקון מוסתר. הטקסט נשאר כמו שהוא.</p>'}</section>`;
-    const btnSec = L.PHONE_FIELDS.includes(b.f) ? `<section><h3>כפתורי החיוג והווטסאפ</h3>
+    const btnSec = L.isPhoneField(b.f) ? `<section><h3>כפתורי החיוג והווטסאפ</h3>
         <label class="chk big"><input type="checkbox" data-ed="btntog" ${b.nobtn ? '' : 'checked'}> הצגת כפתורי חיוג ווטסאפ</label>
         <p class="hint">כשהם כבויים נשאר רק המספר.</p></section>` : '';
     p.innerHTML = `<h2>${esc(label(b))}</h2>

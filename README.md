@@ -61,6 +61,12 @@ Off until an admin ticks "הפעלת שדות מותאמים וטבלת תלמי
 - **Removing a child** goes through a designed panel (`panel.js`), not `confirm()`: it says what moves to the trash, what stays, and which parents lose access (those tied only to this child). The linked parents are kept on the card as `deletedParents` and come back on restore. Permanent deletion needs the child's name typed, and also deletes that child's history.
 - Not covered: creating a card is not logged; other `confirm()` calls (removing a member, rejecting a request) are still the browser's.
 
+### Custom fields in the free card design (layout)
+A custom field is a layout leaf `f:'x:<fieldId>'` (only the id is stored in `dir.layout`, never a value). `layout.registerCustom(defs)` puts the active definitions into `FIELDS` / `FIELD_ORDER`
+(the app calls it from `layoutHelpers()` whenever `st.fdoc` or `advOn` changes), so the editor lists them like any other field and `newBlock` gives them their name as the small title.
+A node whose definition is archived (or `advOn` is off) draws nothing. In the open card, custom fields that have an answer but no node in either view (and are not in `layout.deleted`) are still listed under "פרטים נוספים".
+Rendering gets `show/tel/wa` from the app (`H.cx`), so `layout.js` still imports nothing.
+
 ## Photo gallery (`app/gallery.js`, `app/gallery.css`)
 
 Off until an admin ticks "הפעלת הגלריה" in settings (`settings.galleryOn`), and only after the gallery rules are published.

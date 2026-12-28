@@ -27,6 +27,7 @@ const { wireTextFields, cleanTextFields, sanitizeText } = await mod('./text.js')
 const { buildLookup, searchNames } = await mod('./names.js');
 const { DOODLE_SETS, cleanBg, resolveDoodles, doodlesHtml } = await mod('./doodles.js');
 const L = await mod('./layout.js');
+const PH = await mod('./phone.js');
 import { PHOTO_SLOTS, THUMB } from './slots.js';
 
 // ---------------- helpers ----------------
@@ -175,8 +176,11 @@ function kidAddresses(k) {
   if (!out.length && k.address) return [{ label: '', addr: k.address }];
   return out.map(o => ({ label: out.length > 1 ? o.who.join(' ו') : '', addr: o.addr }));
 }
-const layoutHelpers = () => ({ addresses: kidAddresses, esc, I, fullName, fmtBirth, daysToBirthday, ageOf, mapsUrl, city: st.dir?.city, phoneLine, phoneOk, fmtPhone, digits, intl,
-  PHOTO_SLOTS, genders: GENDERS, fieldsOn: fields });
+// The custom fields the layout can place: handed to layout.js whenever the definitions (or the on/off switch) changed.
+let cxSynced;
+const syncCustom = () => { const key = advOn() ? st.fdoc : null; if (key !== cxSynced) { cxSynced = key; L.registerCustom(key ? F.activeDefs(key) : []); } };
+const layoutHelpers = () => (syncCustom(), { addresses: kidAddresses, esc, I, fullName, fmtBirth, daysToBirthday, ageOf, mapsUrl, city: st.dir?.city, phoneLine, phoneOk, fmtPhone, digits, intl,
+  PHOTO_SLOTS, genders: GENDERS, fieldsOn: fields, cx: { show: F.showOne, tel: PH.telHref, wa: PH.waDigits } });
 
 function applyTheme() {
   document.documentElement.dataset.color = st.dir?.color || 'sky';
@@ -617,7 +621,9 @@ function contactSheet(k) {
     ${!k.verified && !isParentOf(k) ? `<p class="hint pad">הפרטים האלה עוד לא אושרו על ידי ההורים.</p>` : ''}
     ${canEdit(k) ? `<button class="btn ghost wide" data-act="edit" data-id="${k.id}">${I.edit} עריכת הפרטים</button>` : ''}`;
   // Custom fields that have an answer (advOn): a plain section under whatever layout the card has.
-  const cxd = advOn() ? F.activeDefs(st.fdoc).filter(d => k.x?.[d.id] !== undefined && k.x[d.id] !== '') : [];
+  // With a designed card, only the fields the designer did not place (and did not delete) are listed here, so nothing shows twice.
+  const lay = layout(), placed = lay ? new Set([...L.leavesOf(lay.card.root), ...L.leavesOf(lay.detail.root)].map(b => b.f).concat(lay.deleted)) : null;
+  const cxd = advOn() ? F.activeDefs(st.fdoc).filter(d => k.x?.[d.id] !== undefined && k.x[d.id] !== '' && !(placed && placed.has('x:' + d.id))) : [];
   const cx = cxd.length ? `<section class="cgroup cxgroup"><h3>פרטים נוספים</h3>${cxd.map(d => `<div class="cxrow"><span class="clabel">${esc(d.label)}</span><span class="cxval">${F.showHtml(d, k.x[d.id], esc)}</span></div>`).join('')}</section>` : '';
   if (layout()) return openDialog(`${L.sheetHtml(layout(), k, layoutHelpers())}${cx}${actions}`, 'sheet ly');
   const d = openDialog(`
