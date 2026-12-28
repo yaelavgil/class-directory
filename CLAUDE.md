@@ -30,7 +30,10 @@
 ➜ **סדר פרסום:** קודם הקוד (push), אחר כך מנהלת פותחת את הדף פעם אחת, ורק אז מדביקים את `firestore.rules`. הפוך, ורשימת ההורים הקיימים נחסמת.
 ➜ אינדקס השמות הוא האיך שהורה מוצא את הילד בלי לראות את הרשימה. שינוי שם בכרטיס מתעדכן שם לבד, אבל רק כשמנהלת פותחת את הדף.
 
-**6. בדיקות כללים.** `tests/rules.test.mjs` נכתב ב-24.12.2026 ועוד **לא הורץ** (אין Node על המחשב). אם יש Node — להריץ לפני כל שינוי ב-`firestore.rules`.
+**6. בדיקות כללים.** `tests/rules.test.mjs` רץ לראשונה ב-28.12.2026: **100 מתוך 100 עוברות** מול האמולטור של Firestore (כולל שדות מותאמים, היסטוריה וגלריה).
+להרצה צריך JDK 25 ומעלה (`firebase-tools` לא עובד עם 21) + `firebase-tools`, `@firebase/rules-unit-testing`, `firebase` ב-npm, בתיקייה נפרדת מהריפו:
+`firebase emulators:exec --only firestore --project demo-cd "node tests/rules.test.mjs"`
+➜ להריץ לפני כל שינוי ב-`firestore.rules`.
 
 ---
 
