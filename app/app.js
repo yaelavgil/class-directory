@@ -704,13 +704,15 @@ function kidDialog(k, opts = {}) {
     const have = new Set(rows.map(p => (p.email || '').toLowerCase()).filter(Boolean));
     for (const e of k.parentEmails || []) if (!have.has(e)) { rows.push({ role: '', name: '', phone: '', email: e, _acct: true }); have.add(e); }
   }
-  const pRow = (p = {}) => `<div class="prow ${p._acct ? 'acct' : ''}">
-    <select name="prole">${['אמא', 'אבא', ''].map(r => `<option value="${r}" ${p.role === r ? 'selected' : ''}>${r || '—'}</option>`).join('')}</select>
+  // Relation shown before the name: אמא, אבא, "אחר" (free text, e.g. סבתא, אבא שני), or nothing at all (just the name).
+  const pRow = (p = {}) => { const other = !!p.role && !['אמא', 'אבא'].includes(p.role); return `<div class="prow ${p._acct ? 'acct' : ''}">
+    <select name="prole" aria-label="קרבה">${[['אמא', 'אמא'], ['אבא', 'אבא'], ['__other', 'אחר…'], ['', 'בלי תואר']].map(([r, l]) => `<option value="${r}" ${(other ? '__other' : p.role || '') === r ? 'selected' : ''}>${l}</option>`).join('')}</select>
     <input name="pname" placeholder="שם" value="${esc(p.name || '')}">
     <input name="pphone" type="tel" placeholder="נייד" value="${esc(p.phone || '')}" dir="ltr">
     ${!admin && p.email ? '' : `<button type="button" class="link danger" data-act="delprow" aria-label="הסרה">✕</button>`}
     ${admin || p.email ? `<input class="pmail" name="pemail" type="email" placeholder="${admin ? 'מייל (נותן הרשאת עריכה)' : ''}" value="${esc(p.email || '')}" dir="ltr" ${admin ? '' : 'readonly'} autocomplete="off">` : ''}
-    ${f.address ? `<input class="paddr" name="paddr" placeholder="כתובת של ${esc(p.role || 'ההורה')}" value="${esc(p.address || '')}" data-maxlen="60">` : ''}</div>`;
+    <input class="prole2" name="prole2" placeholder="למשל סבתא" aria-label="קרבה, בחירה חופשית" value="${esc(other ? p.role : '')}" data-maxlen="14" ${other ? '' : 'hidden'}>
+    ${f.address ? `<input class="paddr" name="paddr" placeholder="כתובת של ${esc(p.role || 'ההורה')}" value="${esc(p.address || '')}" data-maxlen="60">` : ''}</div>`; };
   const d = openDialog(`
     <h2>${asReq ? `הוספת ${esc(opts.first || 'הילד/ה')} לדף הקשר` : isNew ? 'הוספת ילד/ה' : `עריכת ${esc(fullName(k))}`}</h2>
     ${asReq ? `<p class="hint">${direct ? 'אחרי השמירה הילד/ה נכנס/ת לדף ואתם רואים את הכיתה.' : 'הפרטים נשלחים למנהלי הדף. אחרי האישור הילד/ה נכנס/ת לדף, ואתם רואים את הכיתה.'} אפשר למלא כמה שיש עכשיו ולהשלים אחר כך.</p>` : ''}
@@ -748,6 +750,11 @@ function kidDialog(k, opts = {}) {
       </div>
     </form>`, 'kid-dlg');
   d._pRow = pRow;
+  d.addEventListener('change', e => {   // "אחר…" opens the free text for the relation
+    if (e.target.name !== 'prole') return;
+    const t = e.target.closest('.prow').querySelector('.prole2'), on = e.target.value === '__other';
+    t.hidden = !on; if (on) t.focus(); else t.value = '';
+  });
   F.wireInputs(d);
 }
 
@@ -773,7 +780,7 @@ const cleanNewKid = nk => {
   return {
     first: s(nk.first, 24), last: s(nk.last, 24), bookName: s(nk.bookName, BOOKNAME_MAX), gender: ['f', 'm', 'x'].includes(nk.gender) ? nk.gender : '',
     birth: /^\d{4}-\d{2}-\d{2}$/.test(nk.birth || '') ? nk.birth : '', address: s(nk.address, 60), kidPhone: s(nk.kidPhone, 20),
-    parents: (Array.isArray(nk.parents) ? nk.parents : []).slice(0, 4).map(p => ({ role: ['אמא', 'אבא', ''].includes(p?.role) ? p.role : '', name: s(p?.name, 24), phone: s(p?.phone, 20), ...(p && 'address' in p ? { address: s(p.address, 60) } : {}) })),
+    parents: (Array.isArray(nk.parents) ? nk.parents : []).slice(0, 4).map(p => ({ role: s(p?.role, 14), name: s(p?.name, 24), phone: s(p?.phone, 20), ...(p && 'address' in p ? { address: s(p.address, 60) } : {}) })),
     photo: typeof nk.photo === 'string' && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(nk.photo) && nk.photo.length < 300000 ? nk.photo : '',
   };
 };
@@ -1342,8 +1349,12 @@ document.addEventListener('submit', e => {
       const sepMode = !!f.elements.sameaddr && !f.elements.sameaddr.checked;
       const rowsData = [...f.querySelectorAll('.prow')].map(r => {
         const q = n => r.querySelector(`[name=${n}]`);
-        return { role: q('prole').value, name: sanitizeText(q('pname').value), phone: q('pphone').value.trim(), email: (q('pemail')?.value || '').trim().toLowerCase(), address: sanitizeText(q('paddr')?.value || '').trim() };
+        const sel = q('prole').value, role = sel === '__other' ? sanitizeText(q('prole2').value).trim().slice(0, 14) : sel;
+        return { row: r, role, name: sanitizeText(q('pname').value), phone: q('pphone').value.trim(), email: (q('pemail')?.value || '').trim().toLowerCase(), address: sanitizeText(q('paddr')?.value || '').trim() };
       });
+      // A row with a phone (or its own address) but no name is refused: the name is the one thing every parent needs. A relation alone is not content.
+      const nameless = rowsData.find(p => !p.name && (p.phone || (sepMode && p.address)));
+      if (nameless) { toast('לכל הורה צריך לכתוב שם'); nameless.row.querySelector('[name=pname]').focus(); return; }
       // A row with only an email is an account on the editor list, not a person: it feeds parentEmails and is not stored as a parent.
       const parents = rowsData.filter(p => p.name || p.phone || (sepMode && p.address)).map(p => {
         const o = { role: p.role, name: p.name, phone: p.phone };
@@ -1352,6 +1363,9 @@ document.addEventListener('submit', e => {
         return o;
       });
       if (parents.length > 6) { toast('אפשר עד 6 הורים בכרטיס'); return; }
+      // Every child has at least one parent. A manager may still edit a card imported from the roster that has none yet, but cannot empty one that has.
+      const cur = f.dataset.id ? st.kids.find(x => x.id === f.dataset.id) : null;
+      if (!parents.length && (!isAdmin() || !cur || (cur.parents || []).some(p => p.name || p.phone))) { toast('צריך לפחות הורה אחד, עם שם'); $('[name=pname]', f)?.focus(); return; }
       const bad = parents.find(p => p.phone && !phoneOk(p.phone));
       if (bad && !confirm(`המספר של ${bad.name || 'ההורה'} (${bad.phone}) לא נראה תקין. לשמור בכל זאת?`)) return;
       const data = { first: v('first'), last: v('last'), parents };

@@ -99,3 +99,7 @@ dialog.askdlg[open]{display:grid}
 .cxv.wa{font-size:13px;color:var(--wa);margin-inline-start:6px}
 a.cxv{color:var(--accent)}
 .cxval{display:grid;gap:2px}
+
+/* parent relation: the free text under "אחר…" takes its own row */
+.prow .prole2{grid-column:1/-1}
+.prow .prole2[hidden]{display:none}
