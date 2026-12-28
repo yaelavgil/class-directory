@@ -23,7 +23,18 @@ const email = () => (auth.currentUser?.email || '').toLowerCase();
 const userOut = u => u && { uid: u.uid, email: u.email.toLowerCase(), name: u.displayName || '', photo: u.photoURL || '', verified: !!u.emailVerified };
 let userCb = null;
 const snapList = s => s.docs.map(d => ({ id: d.id, ...d.data() }));
-const watch = (ref, cb, map) => onSnapshot(ref, s => cb(map(s)), err => { console.warn(err); cb(map(null)); });
+// A listener that the server refuses is dead for good, so a refusal is retried a few times. That matters right after a parent links
+// themself: the member document shows up locally before the server has committed the batch, the first listen on the kids is refused, and
+// without a retry the page stayed empty until a reload (28.12.2026). The first refusal still reports "nothing" at once, as before.
+const watch = (ref, cb, map) => {
+  let off = () => {}, timer, tries = 0, dead = false;
+  const go = () => { off = onSnapshot(ref, s => { tries = 0; cb(map(s)); }, err => {
+    console.warn(err); if (tries === 0) cb(map(null));
+    if (!dead && err?.code === 'permission-denied' && tries < 4) timer = setTimeout(go, 700 * ++tries);
+  }); };
+  go();
+  return () => { dead = true; clearTimeout(timer); off(); };
+};
 
 export const api = {
   mode: 'firebase',
