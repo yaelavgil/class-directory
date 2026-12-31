@@ -1,0 +1,80 @@
+/* Birthday calendar (birthdays.js): screen view and the 12 printed landscape pages share the child "avatar" and the month grid. */
+.bdpage{display:grid;gap:14px}
+.bdbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.bdbar h2{font-family:var(--hand);font-size:44px;line-height:1;margin:0}
+.bdnav{display:flex;align-items:center;justify-content:center;gap:18px}
+.bdnav b{font-family:var(--hand);font-size:40px;line-height:1;min-width:6ch;text-align:center}
+.bdnav .chip-btn{font-size:20px;line-height:1;padding:6px 16px}
+.center-t{text-align:center}
+
+/* The frame: a slightly wobbly ring, a dashed second ring, a party hat, the age. */
+.bda{--a:64px;margin:0;display:grid;justify-items:center;gap:1px;position:relative;font-family:var(--hand);font-weight:700;min-width:0}
+.bda-ph{width:var(--a);height:var(--a);border-radius:52% 48% 50% 50% / 50% 52% 48% 50%;border:2.5px solid var(--ink);outline:1.5px dashed var(--accent);outline-offset:2.5px;overflow:hidden;background:#eef1f8;display:grid;place-items:center;font-size:calc(var(--a) * .6);color:#aab3c9;line-height:1}
+.bda-ph img{width:100%;height:100%;object-fit:cover;display:block}
+.bda-hat{position:absolute;top:calc(var(--a) * -.4);left:calc(50% - var(--a) * .17);width:calc(var(--a) * .36);transform:rotate(14deg)}
+.bda-age{position:absolute;top:calc(var(--a) * .66);left:calc(50% + var(--a) * .3);box-sizing:border-box;min-width:calc(var(--a) * .44);height:calc(var(--a) * .44);border-radius:50%;background:#fff;border:2px solid var(--ink);font-style:normal;font-size:calc(var(--a) * .3);line-height:calc(var(--a) * .44 - 4px);text-align:center}
+.bda figcaption{font-size:calc(var(--a) * .36);line-height:1;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:calc(var(--a) * .08)}
+
+.bdgrid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+.bdw{text-align:center;font-family:var(--hand);font-size:24px;font-weight:700;line-height:1.2}
+.bdc{background:rgba(255,255,255,.55);border:1px solid rgba(255,255,255,.9);border-radius:6px;min-height:104px;padding:4px 3px;display:flex;flex-wrap:wrap;gap:4px 2px;justify-content:center;align-content:flex-start;position:relative}
+.bdc.pad{background:none;border:0}
+.bdn{position:absolute;top:2px;inset-inline-start:6px;font-family:var(--hand);font-size:20px;line-height:1;color:var(--muted)}
+.bdc.has{background:rgba(255,255,255,.85);box-shadow:0 1px 4px rgba(40,50,90,.16)}
+.bdc.has .bdn{color:var(--ink)}
+.bdc.has .bda{margin-top:20px}
+.bdc.n2 .bda{--a:48px}
+.bdc.n3 .bda,.bdc.n4 .bda{--a:36px}
+.bdc.n3 .bda figcaption,.bdc.n4 .bda figcaption{font-size:13px}
+@media (max-width:560px){
+  .bdgrid{gap:3px}
+  .bdc{min-height:60px;padding:3px 1px}
+  .bdc .bda{--a:34px}
+  .bdc.n2 .bda{--a:26px}
+  .bdc.n3 .bda,.bdc.n4 .bda{--a:20px}
+  .bdn{font-size:15px;inset-inline-start:3px}
+  .bdbar h2{font-size:34px}
+}
+.bdmonth{background:rgba(255,255,255,.28);border-radius:10px;padding:12px 8px 8px}
+
+.bdlist{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.bdlist li{display:flex;align-items:center;gap:10px;background:rgba(255,255,255,.7);border-radius:10px;padding:6px 12px}
+.bdlist small{color:var(--muted)}
+.bdlp{width:34px;height:34px;border-radius:50%;overflow:hidden;background:#e3e8f3;display:grid;place-items:center;font:700 20px/1 var(--hand);color:#8a94ad;flex:none}
+.bdlp img{width:100%;height:100%;object-fit:cover}
+
+/* Year: twelve small months. */
+.bdyear{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:16px}
+.bdm{all:unset;box-sizing:border-box;cursor:pointer;background:rgba(255,255,255,.5);border:1px solid rgba(255,255,255,.9);border-radius:8px;box-shadow:0 2px 8px rgba(40,50,90,.14);padding:10px 12px 12px;text-align:center;-webkit-tap-highlight-color:transparent}
+.bdm:hover{background:rgba(255,255,255,.7)}
+.bdm:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.bdm h3{font-family:var(--hand);font-size:34px;line-height:1;margin:0 0 4px;font-weight:700}
+.bdmg{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;align-items:center}
+.bdmw{font-style:normal;font-family:var(--hand);font-size:16px;color:var(--muted)}
+.bdmd{font-family:var(--hand);font-size:18px;line-height:1;min-height:36px;display:grid;place-items:center;position:relative;font-weight:700}
+.bdmd.has{color:#fff}
+.bdmp{width:34px;height:34px;border-radius:52% 48% 50% 50% / 50% 52% 48% 50%;border:2px solid var(--ink);overflow:hidden;background:#e3e8f3;display:grid;place-items:center;font-size:20px;color:#8a94ad;grid-area:1/1}
+.bdmp img{width:100%;height:100%;object-fit:cover}
+.bdmd em{grid-area:1/1;align-self:end;justify-self:start;font-style:normal;font-size:12px;line-height:1;background:#fff;color:var(--ink);border-radius:6px;padding:0 3px;border:1px solid var(--ink);transform:translate(-4px,5px)}
+.bdmd sup{position:absolute;top:-3px;inset-inline-end:0;font-size:12px;background:var(--accent);color:#fff;border-radius:999px;padding:0 4px;line-height:1.3}
+
+/* The printed pages: landscape A4, one month each. */
+.bp-head{position:relative;z-index:1;display:flex;align-items:baseline;gap:6mm;margin-bottom:2mm}
+.bp-head h2{font-family:var(--hand);font-size:64px;line-height:1;margin:0}
+.bp-head p{margin:0;font-family:var(--hand);font-size:28px;letter-spacing:.04em;color:var(--muted)}
+.pp.bp .bdgrid{position:relative;z-index:1;flex:1;min-height:0;grid-template-rows:auto repeat(var(--wk),minmax(0,1fr));gap:1.6mm}
+.pp.bp .bdw{font-size:22px}
+.pp.bp .bdc{min-height:0;border-radius:4px;padding:1mm 1mm;gap:1mm 1mm;align-content:center;align-items:center}
+.pp.bp .bdc.pad{background:none}
+.pp.bp .bdc:not(.has){background:rgba(255,255,255,.5)}
+.pp.bp .bdc.pad{background:none}
+.pp.bp .bdn{top:.6mm;inset-inline-start:1.6mm;font-size:17px}
+.pp.bp .bdc.has .bda{margin-top:0}
+.pp.bp .bda{--a:16mm}
+.pp.bp .bdc.n2 .bda{--a:14mm}
+.pp.bp .bdc.n3 .bda,.pp.bp .bdc.n4 .bda{--a:12mm}
+.pp.bp .bda figcaption{font-size:17px}
+.pp.bp .bdc.n3 .bda figcaption,.pp.bp .bdc.n4 .bda figcaption{font-size:13px}
+.pp.bp .bda-ph{border-width:.7mm;outline-width:.35mm;outline-offset:.8mm}
+.pp.bp .bda-age{border-width:.5mm;line-height:calc(var(--a) * .44 - 1.4mm)}
+@media print{.pp.bp .bdc,.pp.bp .bda-ph,.pp.bp .bda-hat{-webkit-print-color-adjust:exact;print-color-adjust:exact}}

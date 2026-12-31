@@ -75,6 +75,13 @@ Page 1 carries the title; 9 or 12 cards per page; a checkbox drops the coloured 
 Fields follow `dir.settings.fields` (photo, birth, address, kid phone); parents with their phones; no photo = the initial in a pale box. Everyone with a live card is printed (the search box filter and "only unverified" are ignored), without the "waiting for parents" flag.
 Not printed: custom fields, the designed card layout (`dir.layout`). Nothing is fetched or written, no rules involved. Test with `?demo&fiction`.
 
+## Birthday calendar (`app/birthdays.js`, `app/birthdays.css`)
+
+The "🎂 ימי הולדת" button (everyone who sees the cards; hidden when the class turned the birth field off) opens `st.view === 'bday'`: a year of twelve small months (the coming year in the last 30 days of December, ‹ › to change), a click on a month opens it big with a list of its birthdays underneath.
+Each child sits on their date as their own photo (`photo`, the 480px card crop, or the first letter) in a hand-drawn frame (wobbly ring, dashed second ring, party hat) with the age they turn and the first name. No generator, no external service, photos never leave Firestore and the page. Same-day birthdays share the cell; 29 February lands on the 28th in a year without one.
+"הדפסה / PDF" opens the shared preview (`openSheet` in `print.js`, landscape A4): 12 pages, one month each, with the class's doodles and colour.
+The `@page` rule exists only while a preview is open, so the site's own Ctrl+P is untouched.
+
 ## Photo gallery (`app/gallery.js`, `app/gallery.css`)
 
 Off until an admin ticks "הפעלת הגלריה" in settings (`settings.galleryOn`), and only after the gallery rules are published.

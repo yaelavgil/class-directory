@@ -35,6 +35,8 @@ body.pp-open>:not(#ppov){display:none!important}
 .pp[data-per="9"]:not(:first-of-type) .pp-grid,.pp[data-per="12"]:not(:first-of-type) .pp-grid{margin-top:0}
 .pp-foot{position:absolute;inset-inline:10mm;bottom:6mm;display:flex;justify-content:space-between;font-size:11px;color:var(--muted);z-index:1}
 
+#ppov.land .pp{width:297mm;height:209mm;padding:8mm 10mm 13mm}
+
 /* The card: same hand lettering as the site, a touch more opaque so phone numbers stay sharp on paper. */
 .pc{background:rgba(255,255,255,.72);border:1px solid rgba(255,255,255,.95);border-radius:5px;box-shadow:0 1px 4px rgba(40,50,90,.16);padding:3.2mm 3mm;text-align:center;
   font-family:var(--hand);font-weight:700;display:flex;flex-direction:column;align-items:center;gap:1mm;overflow:hidden;min-height:0}
@@ -64,9 +66,8 @@ body.pp-open>:not(#ppov){display:none!important}
 .pp[data-per="12"] .pc-addr,.pp[data-per="12"] .pc-kid,.pp[data-per="12"] .pc-pname,.pp[data-per="12"] .pc-num{font-size:14.5px}
 .pp[data-per="12"] .pc-photo span{font-size:40px}
 
-@page{size:A4;margin:0}
 @media print{
-  html,body{background:none!important;margin:0!important;height:auto!important;min-height:0!important}
+  body.pp-open{background:none!important;margin:0!important;height:auto!important;min-height:0!important}
   #ppov{position:static;overflow:visible;background:none}
   .pp-bar,.pp-tip{display:none!important}
   .pp-pages{padding:0;gap:0;display:block}

@@ -28,6 +28,7 @@ const { buildLookup, searchNames } = await mod('./names.js');
 const { DOODLE_SETS, cleanBg, resolveDoodles, doodlesHtml } = await mod('./doodles.js');
 const L = await mod('./layout.js');
 const PH = await mod('./phone.js');
+const BD = await mod('./birthdays.js');
 import { PHOTO_SLOTS, THUMB } from './slots.js';
 
 // ---------------- helpers ----------------
@@ -124,7 +125,7 @@ const st = {
   onlyUnverified: false,   // admin filter: cards no parent has confirmed yet
   blocked: false,      // this account's email is on the directory's block list
   blockedList: [],
-  view: 'dir',         // 'dir', 'gallery' or 'table' (admins)
+  view: 'dir',         // 'dir', 'gallery', 'bday' (birthday calendar) or 'table' (admins)
   fdoc: { defs: [], region: 'IL', parentIds: [] },   // the custom card fields (dirs/{d}/public/fields), see fields.js
   undo: [],            // this admin's recent card changes, newest last
   openEditFor: null,   // a card to open for editing as soon as it arrives (right after a parent links themself)
@@ -274,7 +275,8 @@ function render() {
   if (!st.dirId) { homeView(); return; }
   if (!st.member || !isLinked()) { root.innerHTML = shell(claimView()); return; }
   const tbl = st.view === 'table' && isAdmin() && advOn();
-  root.innerHTML = shell(tbl ? T.view() : st.view === 'gallery' && galleryOn() ? G.view() : dirView(), true);
+  if (st.view === 'bday' && !fields().birth) st.view = 'dir';
+  root.innerHTML = shell(tbl ? T.view() : st.view === 'gallery' && galleryOn() ? G.view() : st.view === 'bday' ? BD.view() : dirView(), true);
   if (st.view === 'gallery' && galleryOn()) G.paint();
 }
 
@@ -560,6 +562,7 @@ function dirView() {
       <button class="chip-btn" data-act="layoutedit" title="עיצוב הכרטיס של כולם">✎ עורך</button>
       <button class="chip-btn" data-act="invite">🔗 קישור להזמנה</button>` : ''}
     ${galleryOn() ? `<button class="chip-btn" data-act="gallery">📷 גלריה</button>` : ''}
+    ${fields().birth ? `<button class="chip-btn" data-act="bday" title="לוח שנה מאויר של ימי ההולדת">🎂 ימי הולדת</button>` : ''}
     <button class="chip-btn" data-act="print" title="דף קשר מאויר להדפסה או לשמירה כ-PDF">🖨 הדפסה</button>
     ${canAddKid() ? `<button class="chip-btn add" data-act="add" title="ילד/ה שלא מופיע/ה ברשימה">+ ילד/ה</button>` : ''}
   </div>
@@ -1123,6 +1126,7 @@ const onAction = guard(async el => {
   else if (a === 'verified') { await api.refreshUser(); if (st.user && !st.user.verified) toast('המייל עוד לא אומת. לחצו על הקישור במייל ונסו שוב'); }
   else if (a === 'resendverify') { await api.resendVerification(); toast('שלחנו שוב'); }
   else if (a === 'bgedit') bgStart();
+  else if (a === 'bday') BD.open();
   else if (a === 'print') {
     const { openPrint } = await mod('./print.js');
     openPrint({ dir: st.dir, kids: liveKids(), f: fields(), esc, I, fullName, fmtBirth, fmtPhone, kidAddresses, classLabel, toast,
@@ -1281,6 +1285,7 @@ const onAction = guard(async el => {
     try { await navigator.share({ title: `דף קשר · ${classLabel(st.dir.title)}`, text: d._text, url: d._url }); } catch {}
   }
 });
+BD.init({ st, esc, liveKids, fullName, classLabel, toast, V, rerender: () => render(), dir: () => st.dir, doodles: () => bgOff() ? [] : resolveDoodles(st.dir.bg) });
 G.init({ st, api, esc, toast, openDialog, fullName, byName, sanitizeText, toOriginal, rerender: () => render() });
 T.init({ st, api, toast, guard, ask: askPanel, fullName, byName, fmtBirth, fmtPhone, phoneOk, GENDERS, sanitizeText, rerender: () => render(),
   openKid: k => kidDialog(k), addKid: () => kidDialog(null), openTrash: () => adminDialog('trash'),
