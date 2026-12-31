@@ -1,0 +1,76 @@
+/* Print / save as PDF: A4 pages that look like the site (see print.js). The preview and the print use the same boxes. */
+body.pp-open>:not(#ppov){display:none!important}
+#ppov{--z:1;position:fixed;inset:0;z-index:50;overflow:auto;background:#e9ebf1;font-family:var(--ui);color:var(--ink);-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.pp-bar{position:sticky;top:0;z-index:3;display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 14px;background:#fff;border-bottom:1px solid #dfe2ea}
+.pp-ctl{display:flex;gap:6px;align-items:center}
+.pp-lbl{font-size:14px;color:var(--muted);font-weight:600}
+.pp-bar button{font:inherit;font-size:14px;font-weight:700;border:1px solid #cfd3de;background:#fff;color:var(--ink);border-radius:999px;padding:6px 14px;cursor:pointer}
+.pp-bar button.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.pp-bar .pp-go{background:var(--accent);border-color:var(--accent);color:#fff;padding:8px 20px}
+.pp-bar .pp-go:disabled{opacity:.6;cursor:wait}
+.pp-bar .pp-x{width:36px;height:36px;padding:0;font-size:22px;line-height:1}
+.pp-chk{display:flex;gap:6px;align-items:center;font-size:14px;font-weight:600}
+.pp-chk input{width:auto}
+.pp-grow{flex:1}
+.pp-tip{margin:10px 14px 0;font-size:13px;color:var(--muted);text-align:center}
+.pp-pages{padding:14px 0 40px;display:grid;justify-items:center;gap:16px}
+
+/* The page. 297mm - 1mm so the last page never spills into an empty one. */
+.pp{position:relative;width:210mm;height:296mm;zoom:var(--z);overflow:hidden;display:flex;flex-direction:column;gap:4mm;padding:10mm 10mm 15mm;
+  background-color:var(--bg);background-image:radial-gradient(rgba(60,70,100,.18) 1px,transparent 1.4px),radial-gradient(rgba(60,70,100,.1) 1px,transparent 1.4px);
+  background-size:38px 38px,23px 23px;background-position:0 0,11px 17px;box-shadow:0 2px 14px rgba(40,50,90,.22);direction:rtl;
+  --ch:calc((271mm - 4mm * (var(--rows) - 1)) / var(--rows))}
+.pp[data-per="9"]{--rows:3}
+.pp[data-per="12"]{--rows:4}
+#ppov.nobg .pp{background:#fff}
+#ppov.nobg .pp-doodles{display:none}
+.pp-doodles{position:absolute;inset:0;pointer-events:none;z-index:0}
+.pp-doodles img{position:absolute;transform:rotate(var(--r,0))}
+.pp-hero,.pp-grid,.pp-foot{position:relative;z-index:1}
+.pp-hero{flex:1;display:grid;place-items:center;text-align:center;min-height:0}
+.pp-year{font-family:var(--hand);font-weight:700;font-size:30px;margin:0;letter-spacing:.04em}
+.pp-hero h1{font-family:var(--hand);font-weight:700;font-size:112px;line-height:.95;margin:0}
+.pp-school{margin:6px 0 0;color:var(--muted);font-size:17px}
+.pp-grid{display:grid;grid-template-columns:repeat(3,1fr);grid-auto-rows:var(--ch);gap:4mm;margin-top:auto}
+.pp[data-per="9"]:not(:first-of-type) .pp-grid,.pp[data-per="12"]:not(:first-of-type) .pp-grid{margin-top:0}
+.pp-foot{position:absolute;inset-inline:10mm;bottom:6mm;display:flex;justify-content:space-between;font-size:11px;color:var(--muted);z-index:1}
+
+/* The card: same hand lettering as the site, a touch more opaque so phone numbers stay sharp on paper. */
+.pc{background:rgba(255,255,255,.72);border:1px solid rgba(255,255,255,.95);border-radius:5px;box-shadow:0 1px 4px rgba(40,50,90,.16);padding:3.2mm 3mm;text-align:center;
+  font-family:var(--hand);font-weight:700;display:flex;flex-direction:column;align-items:center;gap:1mm;overflow:hidden;min-height:0}
+.pc-photo{flex:1 1 0;min-height:14mm;max-height:var(--pw);aspect-ratio:1;border-radius:7px;overflow:hidden;box-shadow:0 1px 4px rgba(0,0,0,.2);background:#eef1f8;display:grid;place-items:center}
+.pc-photo img{width:100%;height:100%;object-fit:cover;display:block}
+.pc-photo span{font-size:60px;color:#aab3c9}
+.pc h3{margin:.5mm 0 0;font-size:30px;line-height:1;font-weight:700}
+.pc-birth{display:flex;align-items:center;gap:12px;font-size:23px;line-height:1}
+.pc .ic-balloon{width:11px;height:17px}
+.pc .ic{width:13px;height:13px;flex:none}
+.pc-addr{font-size:19px;line-height:1.05;display:grid;gap:1px;width:100%}
+.pc-addr>div{display:flex;gap:4px;justify-content:center;align-items:center;text-align:start}
+.pc-addr .ic{color:var(--house)}
+.pc-addr span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.pc-addr b{font-weight:800}
+.pc-kid{display:flex;gap:5px;align-items:center;font-size:19px}
+.pc-mob{color:var(--mobile);line-height:0}
+.pc-parents{display:grid;grid-template-columns:1fr 1fr;gap:1.5mm 2mm;width:100%;margin-top:auto}
+.pc-ph{display:grid;justify-items:center;gap:0;min-width:0}
+.pc-pname{font-size:19px;line-height:1;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pc-num{font-size:19px;letter-spacing:.02em;direction:ltr;white-space:nowrap;line-height:1.1}
+.pp[data-per="9"]{--pw:44mm}
+.pp[data-per="12"]{--pw:30mm}
+.pp[data-per="12"] .pc{padding:2.2mm 2mm;gap:.6mm}
+.pp[data-per="12"] .pc h3{font-size:21px}
+.pp[data-per="12"] .pc-birth{font-size:17px}
+.pp[data-per="12"] .pc-addr,.pp[data-per="12"] .pc-kid,.pp[data-per="12"] .pc-pname,.pp[data-per="12"] .pc-num{font-size:14.5px}
+.pp[data-per="12"] .pc-photo span{font-size:40px}
+
+@page{size:A4;margin:0}
+@media print{
+  html,body{background:none!important;margin:0!important;height:auto!important;min-height:0!important}
+  #ppov{position:static;overflow:visible;background:none}
+  .pp-bar,.pp-tip{display:none!important}
+  .pp-pages{padding:0;gap:0;display:block}
+  .pp{zoom:1;box-shadow:none;break-after:page;page-break-after:always;margin:0}
+  .pp:last-child{break-after:auto;page-break-after:auto}
+  .pp-doodles img,.pp,.pc{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+}

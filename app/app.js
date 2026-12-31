@@ -560,6 +560,7 @@ function dirView() {
       <button class="chip-btn" data-act="layoutedit" title="עיצוב הכרטיס של כולם">✎ עורך</button>
       <button class="chip-btn" data-act="invite">🔗 קישור להזמנה</button>` : ''}
     ${galleryOn() ? `<button class="chip-btn" data-act="gallery">📷 גלריה</button>` : ''}
+    <button class="chip-btn" data-act="print" title="דף קשר מאויר להדפסה או לשמירה כ-PDF">🖨 הדפסה</button>
     ${canAddKid() ? `<button class="chip-btn add" data-act="add" title="ילד/ה שלא מופיע/ה ברשימה">+ ילד/ה</button>` : ''}
   </div>
   <section class="grid">
@@ -1122,6 +1123,11 @@ const onAction = guard(async el => {
   else if (a === 'verified') { await api.refreshUser(); if (st.user && !st.user.verified) toast('המייל עוד לא אומת. לחצו על הקישור במייל ונסו שוב'); }
   else if (a === 'resendverify') { await api.resendVerification(); toast('שלחנו שוב'); }
   else if (a === 'bgedit') bgStart();
+  else if (a === 'print') {
+    const { openPrint } = await mod('./print.js');
+    openPrint({ dir: st.dir, kids: liveKids(), f: fields(), esc, I, fullName, fmtBirth, fmtPhone, kidAddresses, classLabel, toast,
+      doodles: bgOff() ? [] : resolveDoodles(st.dir.bg) }, V);
+  }
   else if (a === 'layoutedit') {
     const { openEditor } = await mod('./editor.js');
     openEditor({

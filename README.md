@@ -67,6 +67,14 @@ A custom field is a layout leaf `f:'x:<fieldId>'` (only the id is stored in `dir
 A node whose definition is archived (or `advOn` is off) draws nothing. In the open card, custom fields that have an answer but no node in either view (and are not in `layout.deleted`) are still listed under "פרטים נוספים".
 Rendering gets `show/tel/wa` from the app (`H.cx`), so `layout.js` still imports nothing.
 
+## Print / save as PDF (`app/print.js`, `app/print.css`)
+
+The "🖨 הדפסה" button (every linked user, next to the search box) opens a preview of A4 pages drawn like the site: Amatic SC lettering, the class colour and dotted paper, the class's own doodles (`dir.bg`, positions and opacity respected; off when `dir.doodles === false`), the kids' 480px photos.
+"הדפסה / שמירה כ-PDF" calls `window.print()`, and the browser's print dialog offers "Save as PDF" (the tab title is set to the file name meanwhile).
+Page 1 carries the title; 9 or 12 cards per page; a checkbox drops the coloured background to save ink.
+Fields follow `dir.settings.fields` (photo, birth, address, kid phone); parents with their phones; no photo = the initial in a pale box. Everyone with a live card is printed (the search box filter and "only unverified" are ignored), without the "waiting for parents" flag.
+Not printed: custom fields, the designed card layout (`dir.layout`). Nothing is fetched or written, no rules involved. Test with `?demo&fiction`.
+
 ## Photo gallery (`app/gallery.js`, `app/gallery.css`)
 
 Off until an admin ticks "הפעלת הגלריה" in settings (`settings.galleryOn`), and only after the gallery rules are published.
